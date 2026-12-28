@@ -35,38 +35,47 @@ class ReaderPageAnchor extends SingleChildRenderObjectWidget {
     required this.index,
     required this.reverse,
     this.visible = true,
+    this.enabled = true,
     required super.child,
   });
   final ViewportOffset offset;
   final int index;
   final bool reverse;
   final bool visible;
+  final bool enabled;
   @override
   ReaderPageAnchorRender createRenderObject(BuildContext context) =>
-      ReaderPageAnchorRender(offset, index, reverse, visible);
+      ReaderPageAnchorRender(offset, index, reverse, visible, enabled: enabled);
   @override
   void updateRenderObject(
     BuildContext context,
     ReaderPageAnchorRender renderObject,
-  ) => renderObject.update(offset, index, reverse, visible);
+  ) => renderObject.update(offset, index, reverse, visible, enabled: enabled);
 }
 
 class ReaderPageAnchorRender extends RenderProxyBox {
-  ReaderPageAnchorRender(this.offset, this.index, this.reverse, this.visible);
+  ReaderPageAnchorRender(
+    this.offset,
+    this.index,
+    this.reverse,
+    this.visible, {
+    this.enabled = true,
+  });
   ViewportOffset offset;
   int index;
   bool reverse;
   bool visible;
+  bool enabled;
   final _layer = LayerHandle<TransformLayer>();
   int debugLayoutCount = 0;
-  double get displacement => offset.hasPixels
+  double get displacement => enabled && offset.hasPixels
       ? (offset.pixels - index * size.width) * (reverse ? -1 : 1)
       : 0;
   Matrix4 get _transform => Matrix4.translationValues(displacement, 0, 0);
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    offset.addListener(markNeedsPaint);
+    if (enabled) offset.addListener(markNeedsPaint);
   }
 
   @override
@@ -79,16 +88,19 @@ class ReaderPageAnchorRender extends RenderProxyBox {
     ViewportOffset next,
     int nextIndex,
     bool nextReverse,
-    bool nextVisible,
-  ) {
-    if (offset != next && attached) {
-      offset.removeListener(markNeedsPaint);
-      next.addListener(markNeedsPaint);
+    bool nextVisible, {
+    bool enabled = true,
+  }) {
+    final wasEnabled = this.enabled;
+    if (attached && (offset != next || wasEnabled != enabled)) {
+      if (wasEnabled) offset.removeListener(markNeedsPaint);
+      if (enabled) next.addListener(markNeedsPaint);
     }
     offset = next;
     index = nextIndex;
     reverse = nextReverse;
     visible = nextVisible;
+    this.enabled = enabled;
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
@@ -104,6 +116,11 @@ class ReaderPageAnchorRender extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    if (!enabled) {
+      _layer.layer = null;
+      super.paint(context, offset);
+      return;
+    }
     // Neighbour pages are retained by PageView before their turn scope is
     // assigned. Cancelling their translation must not expose that idle text.
     if (!visible) return;
@@ -117,20 +134,26 @@ class ReaderPageAnchorRender extends RenderProxyBox {
   }
 
   @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) =>
-      transform.multiply(_transform);
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (!enabled) return;
+    transform.multiply(_transform);
+  }
+
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      visible &&
-      result.addWithPaintTransform(
-        transform: _transform,
-        position: position,
-        hitTest: (result, position) =>
-            super.hitTest(result, position: position),
-      );
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!enabled) return super.hitTest(result, position: position);
+    return visible &&
+        result.addWithPaintTransform(
+          transform: _transform,
+          position: position,
+          hitTest: (result, position) =>
+              super.hitTest(result, position: position),
+        );
+  }
+
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (visible) super.visitChildrenForSemantics(visitor);
+    if (!enabled || visible) super.visitChildrenForSemantics(visitor);
   }
 
   @override

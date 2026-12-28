@@ -18,6 +18,7 @@ import 'package:wenku8_flutter/offline_cache.dart';
 import 'package:wenku8_flutter/offline_repository.dart';
 import 'package:wenku8_flutter/pages.dart';
 import 'package:wenku8_flutter/reader_illustrations.dart';
+import 'package:wenku8_flutter/reader_tools.dart' show ReaderValueSlider;
 
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -1914,6 +1915,220 @@ void main() {
             (_) {},
           );
     }
+
+    Future<void> showComicMenu(WidgetTester tester) async {
+      if (tester
+          .state<ComicReaderState>(find.byType(ComicReaderView))
+          .chromeVisible) {
+        return;
+      }
+      await tester.tapAt(const Offset(195, 422));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('comic scrub keeps pre-preview origin across repeated jumps', (
+      tester,
+    ) async {
+      final book = routingBook([chapter(0)]);
+      await boot(
+        tester,
+        book: book,
+        override: ComicModeOverride.comic,
+        bodies: {
+          500: _richBody(
+            List.generate(10, (i) => _imageParagraph(_localUrl(i + 1))),
+          ),
+        },
+        seedPosition: (chapter: 0, paragraph: 2),
+      );
+      await showComicMenu(tester);
+      ReaderValueSlider slider() =>
+          tester.widget<ReaderValueSlider>(find.byType(ReaderValueSlider));
+      slider().onPreview!(5);
+      await tester.pump(const Duration(milliseconds: 90));
+      await settleComicStore(tester);
+      slider().onCommitted!(8);
+      await tester.pumpAndSettle();
+      await settleComicStore(tester);
+      final saved = state.positionFor(comicBookId)!;
+      expect(saved.paragraphIndex, 8);
+      expect(saved.returnPoint?.chapterId, 500);
+      expect(saved.returnPoint?.paragraphIndex, 2);
+      expect(state.shouldRemindReadingJump(book), isTrue);
+      slider().onCommitted!(6);
+      await tester.pumpAndSettle();
+      await settleComicStore(tester);
+      expect(state.positionFor(comicBookId)!.returnPoint?.paragraphIndex, 2);
+      expect(state.positionFor(comicBookId)!.paragraphIndex, 6);
+    });
+
+    testWidgets(
+      'small comic slider moves keep the origin below the reminder line',
+      (tester) async {
+        final book = routingBook([chapter(0)]);
+        await boot(
+          tester,
+          book: book,
+          override: ComicModeOverride.comic,
+          bodies: {
+            500: _richBody(
+              List.generate(20, (i) => _imageParagraph(_localUrl(i + 1))),
+            ),
+          },
+          seedPosition: (chapter: 0, paragraph: 1),
+        );
+        await state.setReadingJumpReminderPercent(95);
+        await showComicMenu(tester);
+        final slider = find.byKey(const ValueKey('comic-page-slider'));
+        final rect = tester.getRect(slider);
+        final gesture = await tester.startGesture(
+          Offset(rect.left + 30, rect.center.dy),
+        );
+        await gesture.moveTo(rect.center);
+        await tester.pump(const Duration(milliseconds: 100));
+        await gesture.moveTo(Offset(rect.right - 75, rect.center.dy));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        final position = state.positionFor(comicBookId)!;
+        expect(position.paragraphIndex, greaterThan(5));
+        expect(position.returnPoint?.paragraphIndex, 1);
+        expect(state.shouldRemindReadingJump(book), isFalse);
+      },
+    );
+
+    testWidgets(
+      'comic slider returning to its starting page does not leave an origin',
+      (tester) async {
+        final book = routingBook(List.generate(5, chapter));
+        await boot(
+          tester,
+          book: book,
+          override: ComicModeOverride.comic,
+          bodies: imageBodies(5),
+          seedPosition: (chapter: 1, paragraph: 0),
+        );
+        await showComicMenu(tester);
+        final slider = tester.widget<ReaderValueSlider>(
+          find.byType(ReaderValueSlider),
+        );
+        slider.onPreview!(3);
+        await tester.pump(const Duration(milliseconds: 90));
+        slider.onCommitted!(1);
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.chapterId, 501);
+        expect(state.positionFor(comicBookId)!.returnPoint, isNull);
+      },
+    );
+
+    testWidgets(
+      'comic chapter jump waits for a valid destination before recording an origin',
+      (tester) async {
+        final gate = Completer<void>();
+        final book = routingBook(List.generate(4, chapter));
+        await boot(
+          tester,
+          book: book,
+          override: ComicModeOverride.comic,
+          bodies: imageBodies(4),
+          seedPosition: (chapter: 1, paragraph: 0),
+          chapterGates: {503: gate},
+        );
+        await showComicMenu(tester);
+        final slider = tester.widget<ReaderValueSlider>(
+          find.byType(ReaderValueSlider),
+        );
+        expect(slider.label, '按章跳转');
+        slider.onCommitted!(3);
+        await pumpComic(tester);
+        expect(state.positionFor(comicBookId)!.returnPoint, isNull);
+        gate.complete();
+        await pumpComic(tester);
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.chapterId, 503);
+        expect(state.positionFor(comicBookId)!.returnPoint?.chapterId, 501);
+      },
+    );
+
+    testWidgets(
+      'comic back restores the saved page without leaving the reader',
+      (tester) async {
+        final book = routingBook(List.generate(6, chapter));
+        await boot(
+          tester,
+          book: book,
+          override: ComicModeOverride.comic,
+          bodies: imageBodies(6),
+          seedPosition: (chapter: 1, paragraph: 0),
+        );
+        await showComicMenu(tester);
+        tester
+            .widget<ReaderValueSlider>(find.byType(ReaderValueSlider))
+            .onCommitted!(5);
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.returnPoint?.chapterId, 501);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('保留哪一个阅读点？'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('reader-detour-restore')));
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.returnPoint, isNull);
+        expect(state.positionFor(comicBookId)!.chapterId, 501);
+        expect(
+          tester
+              .state<ComicReaderState>(find.byType(ComicReaderView))
+              .currentIndex,
+          1,
+        );
+      },
+    );
+
+    testWidgets(
+      'comic directory jump remembers a natural page turn and can restore it',
+      (tester) async {
+        final book = routingBook(List.generate(5, chapter));
+        await boot(
+          tester,
+          book: book,
+          override: ComicModeOverride.comic,
+          bodies: imageBodies(5),
+        );
+        await tester.tapAt(const Offset(65, 422));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.chapterId, 501);
+        expect(state.positionFor(comicBookId)!.returnPoint, isNull);
+        Future<void> directory() async {
+          await showComicMenu(tester);
+          await tester.tap(find.byKey(const ValueKey('comic-chapters-button')));
+          await tester.pumpAndSettle();
+        }
+
+        await directory();
+        await tester.tap(find.byKey(const ValueKey('comic-chapter-4')));
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.chapterId, 504);
+        expect(state.positionFor(comicBookId)!.returnPoint?.chapterId, 501);
+        await directory();
+        await tester.tap(find.textContaining('原阅读点').first);
+        await tester.pumpAndSettle();
+        await settleComicStore(tester);
+        expect(state.positionFor(comicBookId)!.chapterId, 501);
+        expect(state.positionFor(comicBookId)!.returnPoint, isNull);
+        expect(
+          tester
+              .state<ComicReaderState>(find.byType(ComicReaderView))
+              .currentIndex,
+          1,
+        );
+      },
+    );
 
     testWidgets(
       'comic override enters comic view and writes back coordinates',

@@ -94,18 +94,21 @@ class ReaderSheetMotionRender extends RenderProxyBox {
   }
 
   void update(ReaderSheetMotion next) {
-    if (attached && next.animation != config.animation) {
-      config.animation.removeListener(_tick);
-      next.animation.addListener(_tick);
+    final wasActive = config.active;
+    final oldAnimation = config.animation;
+    if (attached &&
+        (oldAnimation != next.animation || wasActive != next.active)) {
+      if (wasActive) oldAnimation.removeListener(_tick);
+      if (next.active) next.animation.addListener(_tick);
     }
     config = next;
-    _tick();
+    if (wasActive || next.active) _tick();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    config.animation.addListener(_tick);
+    if (config.active) config.animation.addListener(_tick);
   }
 
   @override

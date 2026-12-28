@@ -852,12 +852,22 @@ void main() {
               findsWidgets,
             );
           } else if (effect == ReaderPageEffect.paper) {
-            expect(
-              find.byWidgetPredicate(
-                (widget) => widget is ReaderSpineTurn && widget.active,
-              ),
-              findsWidgets,
+            final sheets = find.byWidgetPredicate(
+              (widget) => widget is ReaderSpineTurn && widget.active,
             );
+            expect(sheets, findsWidgets);
+            await tester.pump(const Duration(milliseconds: 100));
+            final viewport = tester.getRect(
+              find.byKey(const ValueKey('comic-pager')),
+            );
+            expect(sheets, findsNWidgets(2));
+            for (final element in sheets.evaluate()) {
+              final box = element.findRenderObject()! as RenderBox;
+              expect(
+                box.localToGlobal(Offset.zero).dx,
+                closeTo(viewport.left, .01),
+              );
+            }
           }
           await tester.pumpAndSettle();
           expect(reported, [1]);
@@ -892,6 +902,18 @@ void main() {
         );
         expect(active, findsWidgets);
         final leaf = tester.widget<ReaderSpineTurn>(active.first);
+        // Both sheets must stay aligned to the viewport while the curl moves.
+        final viewport = tester.getRect(
+          find.byKey(const ValueKey('comic-pager')),
+        );
+        expect(active, findsNWidgets(2));
+        for (final element in active.evaluate()) {
+          final box = element.findRenderObject()! as RenderBox;
+          expect(
+            box.localToGlobal(Offset.zero).dx,
+            closeTo(viewport.left, .01),
+          );
+        }
         expect(leaf.single, isTrue);
         expect(leaf.fromRight, mode == ComicReadingMode.ltr);
         await gesture.moveBy(Offset(dx, 0));
@@ -1047,6 +1069,121 @@ void main() {
       await tester.tapAt(const Offset(195, 422));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byKey(const ValueKey('comic-chrome-back')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    Future<void> pumpMs(WidgetTester tester, int ms) async {
+      var left = ms;
+      while (left > 0) {
+        final step = left < 16 ? left : 16;
+        await tester.pump(Duration(milliseconds: step));
+        left -= step;
+      }
+    }
+
+    for (final effect in [
+      ReaderPageEffect.paper,
+      ReaderPageEffect.cover,
+      ReaderPageEffect.slide,
+    ]) {
+      for (final intervalMs in [400, 450, 500, 550, 650, 1000]) {
+        testWidgets(
+          '${effect.name} keeps four same-direction taps ${intervalMs}ms apart',
+          (tester) async {
+            final reported = <int>[];
+            final state = await pumpReader(
+              tester,
+              pages: sequence(6),
+              preferences: ComicReaderPreferences(
+                mode: ComicReadingMode.ltr,
+                pageEffect: effect,
+              ),
+              onPage: reported.add,
+            );
+            const tap = Offset(390 * 5 / 6, 422);
+            for (var i = 0; i < 4; i++) {
+              await tester.tapAt(tap);
+              if (i < 3) await pumpMs(tester, intervalMs);
+            }
+            await pumpMs(tester, 350);
+            await tester.pumpAndSettle();
+            expect(reported, [1, 2, 3, 4]);
+            expect(state.currentIndex, 4);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('rtl paper keeps four same-direction taps 450ms apart', (
+      tester,
+    ) async {
+      final reported = <int>[];
+      final state = await pumpReader(
+        tester,
+        pages: sequence(6),
+        preferences: const ComicReaderPreferences(
+          mode: ComicReadingMode.rtl,
+          pageEffect: ReaderPageEffect.paper,
+        ),
+        onPage: reported.add,
+      );
+      const tap = Offset(390 / 6, 422);
+      for (var i = 0; i < 4; i++) {
+        await tester.tapAt(tap);
+        if (i < 3) await pumpMs(tester, 450);
+      }
+      await pumpMs(tester, 350);
+      await tester.pumpAndSettle();
+      expect(reported, [1, 2, 3, 4]);
+      expect(state.currentIndex, 4);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('paper shield drops pending after a vertical slop move', (
+      tester,
+    ) async {
+      final reported = <int>[];
+      final state = await pumpReader(
+        tester,
+        pages: sequence(4),
+        preferences: const ComicReaderPreferences(
+          mode: ComicReadingMode.ltr,
+          pageEffect: ReaderPageEffect.paper,
+        ),
+        onPage: reported.add,
+      );
+      Finder shield() => find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_ComicTurnShield',
+      );
+
+      await tester.tapAt(const Offset(390 * 5 / 6, 422));
+      await pumpMs(tester, 350);
+      await pumpMs(tester, 64);
+      expect(shield(), findsOneWidget);
+      final pager = tester.widget<PageView>(
+        find.byKey(const ValueKey('comic-pager')),
+      );
+
+      final gesture = await tester.startGesture(const Offset(195, 422));
+      await pumpMs(tester, 120);
+      final pageBeforeSlop = pager.controller!.page!;
+      await gesture.moveBy(const Offset(0, 30));
+      await pumpMs(tester, 64);
+      expect(pager.controller!.page, greaterThan(pageBeforeSlop));
+      await gesture.up();
+      await tester.pump();
+      await pumpMs(tester, 500);
+      await tester.pumpAndSettle();
+      expect(shield(), findsNothing);
+      expect(state.currentIndex, 1);
+
+      await tester.tapAt(const Offset(390 * 5 / 6, 422));
+      await pumpMs(tester, 350);
+      await tester.pumpAndSettle();
+      expect(reported, [1, 2]);
+      expect(state.currentIndex, 2);
+      expect(shield(), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

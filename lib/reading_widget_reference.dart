@@ -93,18 +93,22 @@ Future<Uint8List> renderReadingDesktopCard(
   }
 }
 
-String _description(ReadingWidgetSnapshot data, String? quote) =>
-    switch (data.design) {
-      ReadingWidgetDesign.focus =>
-        '今日阅读 ${widgetMinutes(data.verifiedTodaySeconds)} 分钟',
-      ReadingWidgetDesign.calendar => '阅读日历 ${widgetDate(data.localDay)}',
-      ReadingWidgetDesign.memory =>
-        data.showBookDetails
-            ? data.latestCompletion?.title ?? '尚无阅读纪念'
-            : '阅读纪念',
-      ReadingWidgetDesign.quote => quote ?? '在阅读中留下喜欢的句子',
-      _ => '本周阅读 ${widgetMinutes(data.weekSeconds)} 分钟',
-    };
+String _description(
+  ReadingWidgetSnapshot data,
+  String? quote,
+) => switch (data.design) {
+  ReadingWidgetDesign.focus =>
+    '今日阅读 ${widgetMinutes(data.verifiedTodaySeconds)} 分钟',
+  ReadingWidgetDesign.calendar => '阅读日历 ${widgetDate(data.localDay)}',
+  ReadingWidgetDesign.memory =>
+    data.showBookDetails ? data.latestCompletion?.title ?? '尚无阅读纪念' : '阅读纪念',
+  ReadingWidgetDesign.quote => quote ?? '在阅读中留下喜欢的句子',
+  ReadingWidgetDesign.desk =>
+    data.showBookDetails && data.currentBook != null
+        ? '继续阅读 ${data.currentBook!.title}，今日 ${widgetMinutes(data.verifiedTodaySeconds)} 分钟'
+        : '今日阅读 ${widgetMinutes(data.verifiedTodaySeconds)} 分钟，连续 ${data.qualifiedStreakDays ?? '—'} 天',
+  _ => '本周阅读 ${widgetMinutes(data.weekSeconds)} 分钟',
+};
 
 class _DesktopPainter extends CustomPainter {
   _DesktopPainter(
@@ -329,6 +333,77 @@ class _DesktopPainter extends CustomPainter {
           }
           if (large && quoteCount > 0) {
             text('共 $quoteCount 条摘录', size.height - 30, font: 10, color: muted);
+          }
+        }
+      case ReadingWidgetDesign.desk:
+        final resume = data.showBookDetails ? data.currentBook : null;
+        text(
+          resume == null ? '继续阅读' : resume.title,
+          top + 20,
+          font: compact ? 16 : 20,
+          lines: compact ? 1 : 2,
+          weight: FontWeight.w600,
+        );
+        if (!compact && resume != null && resume.chapter.isNotEmpty) {
+          text(resume.chapter, top + (large ? 68 : 48), font: 11, color: muted);
+        }
+        final statsTop = large
+            ? 118.0
+            : compact
+            ? 52.0
+            : 78.0;
+        text(
+          '${widgetMinutes(data.verifiedTodaySeconds)} 分钟 · 今日',
+          statsTop,
+          font: compact ? 12 : 14,
+        );
+        text(
+          '连续 ${data.qualifiedStreakDays ?? '—'} 天',
+          statsTop + (compact ? 18 : 22),
+          font: compact ? 11 : 13,
+          color: muted,
+        );
+        if (!compact) {
+          text(
+            '近7日 ${widgetMinutes(data.weekSeconds)} 分钟',
+            statsTop + 44,
+            font: 12,
+            color: muted,
+          );
+        }
+        if (large) {
+          final chartTop = statsTop + 72;
+          final chartHeight = math.max(8.0, size.height - chartTop - p - 16);
+          final maxSeconds = math.max(
+            300,
+            data.week.map((v) => v.verifiedSeconds ?? 0).reduce(math.max),
+          );
+          final step = textWidth / 7;
+          for (var i = 0; i < 7; i++) {
+            final day = data.week[i];
+            final barHeight = day.verifiedSeconds == null
+                ? 2.0
+                : math.max(
+                    2.0,
+                    chartHeight * day.verifiedSeconds! / maxSeconds,
+                  );
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                Rect.fromLTWH(
+                  p + i * step + step * .2,
+                  chartTop + chartHeight - barHeight,
+                  step * .6,
+                  barHeight,
+                ),
+                const Radius.circular(2),
+              ),
+              Paint()
+                ..color = accent.withValues(alpha: i == 6 ? 1 : .45)
+                ..style = day.verifiedSeconds == null
+                    ? PaintingStyle.stroke
+                    : PaintingStyle.fill
+                ..strokeWidth = .7,
+            );
           }
         }
       case ReadingWidgetDesign.week:

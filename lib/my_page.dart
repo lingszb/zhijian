@@ -4,6 +4,7 @@ import 'app_interactions.dart';
 import 'app_ui.dart';
 import 'bookmark_library_page.dart';
 import 'reading_statistics_page.dart';
+import 'reading_year_recap_page.dart';
 import 'catalog.dart';
 import 'dock_layout.dart';
 import 'feature_pages.dart';
@@ -54,6 +55,18 @@ class MyPage extends StatelessWidget {
                 onTap: () => pushNovelPage<void>(
                   context,
                   ReadingStatisticsPage(state: state, repository: repository),
+                  reduceMotion: state.reduceMotion,
+                ),
+              ),
+              const SizedBox(height: 14),
+              FeatureEntry(
+                key: const ValueKey('my-year-recap'),
+                title: '年度回顾',
+                subtitle: '按本年真实记录回看书页',
+                icon: CupertinoIcons.book,
+                onTap: () => pushNovelPage<void>(
+                  context,
+                  ReadingYearRecapPage(state: state, repository: repository),
                   reduceMotion: state.reduceMotion,
                 ),
               ),

@@ -12,14 +12,14 @@
 | [local-library-integrity](local-library-integrity/SKILL.md) | 分类、系列、书籍 ID、持久化、进度、书签与备份 |
 | [reader-rendering](reader-rendering/SKILL.md) | 排版、分页、翻页、阅读坐标与性能 |
 | [wenku8-android-emulators](wenku8-android-emulators/SKILL.md) | 固定 Android 无头测试与可见验收环境 |
-| [source-boundary-audit](source-boundary-audit/SKILL.md) | 缺失源码、公开清单、新增文件、来源与分发边界 |
+| [source-boundary-audit](source-boundary-audit/SKILL.md) | 缺失源码、敏感文件、新增文件、来源与分发边界 |
 
 ## 维护约定
 
 - 保留目录名与 frontmatter 的 `name` 一致，`description` 说明触发条件；只读与任务匹配的 skill，跨模块时按需组合。
 - `SKILL.md` 写任务特有约束、代码入口和最小验证；通用授权、Git 流程、机器路径、PR 复盘和历史日志不复制进各 skill。
 - 持续维护的行为说明放在 `docs/`；阶段记录放在 `docs/archive/`；只有足够长且仅对该 skill 有用的细节才放其 `references/`。不创建空目录或预留脚本。
-- 代码变更后同步核对相关入口和已知限制，避免继续将已修复能力描述为缺失。移动文档时修复相对链接，新增公开文件同步精确源码清单。
+- 代码变更后同步核对相关入口和已知限制，避免继续将已修复能力描述为缺失。移动文档时修复相对链接，核对新增文件来源与许可。
 
 ## 选择与验证边界
 

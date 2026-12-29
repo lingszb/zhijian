@@ -20,6 +20,7 @@ import 'reading_statistics_analysis_view.dart';
 import 'reading_report_options.dart';
 import 'reading_report_page.dart';
 import 'reading_report_range.dart';
+import 'reading_year_recap_page.dart';
 import 'reading_moments_ui.dart';
 import 'reading_touch_page.dart';
 
@@ -436,6 +437,20 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage>
       code: 'PERSONAL / READING RECORDS',
       actions: [
         GlassIconButton(
+          key: const ValueKey('statistics-year-recap'),
+          icon: CupertinoIcons.book,
+          label: '年度回顾',
+          onPressed: () => pushNovelPage<void>(
+            context,
+            ReadingYearRecapPage(
+              state: widget.state,
+              repository: widget.repository,
+              now: widget.now,
+            ),
+            reduceMotion: widget.state.reduceMotion,
+          ),
+        ),
+        GlassIconButton(
           key: const ValueKey('statistics-make-report'),
           icon: CupertinoIcons.doc_text,
           label: '制作图片报告',
@@ -624,6 +639,7 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage>
 
     switch (_category) {
       case _StatisticsCategory.overview:
+        add('year-recap', (_) => _yearRecapEntry());
         add('overview', _overview);
       case _StatisticsCategory.rhythm:
         if (_visible(_ViewModule.rhythm)) {
@@ -654,6 +670,22 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage>
     }
     return sections;
   }
+
+  Widget _yearRecapEntry() => FeatureEntry(
+    key: const ValueKey('statistics-year-recap-entry'),
+    title: '年度回顾',
+    subtitle: '按自然年回看本年书页与真实记录',
+    icon: CupertinoIcons.book,
+    onTap: () => pushNovelPage<void>(
+      context,
+      ReadingYearRecapPage(
+        state: widget.state,
+        repository: widget.repository,
+        now: widget.now,
+      ),
+      reduceMotion: widget.state.reduceMotion,
+    ),
+  );
 
   Widget _momentsEntry() => FeatureEntry(
     key: const ValueKey('statistics-reading-moments'),

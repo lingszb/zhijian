@@ -161,6 +161,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2026.01.01 — 2026.01.03'), findsOneWidget);
     expect(find.text('选择日期范围'), findsNothing);
+    expect(find.byKey(const ValueKey('report-year-recap')), findsOneWidget);
     final finder = find.byType(ReadingReportCard);
     final card = tester.widget<ReadingReportCard>(finder);
     expect(card.options.palette, ReadingReportPalette.blue);
@@ -178,6 +179,12 @@ void main() {
     expect(header.getUint32(0), 0x89504e47);
     expect(header.getUint32(16), inInclusiveRange(1, 1080));
     expect(header.getUint32(20), inInclusiveRange(1, 4500));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('report-save')),
+      200,
+    );
+    expect(find.byKey(const ValueKey('report-save')), findsOneWidget);
+    expect(find.byKey(const ValueKey('report-share')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

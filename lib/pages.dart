@@ -5367,19 +5367,7 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
 
   String get _directoryCountLabel {
     final groups = novel.directoryVolumes;
-    final pageGroups = groups
-        .where((volume) => volume.firstPage != null)
-        .toList(growable: false);
     final unit = novel.navigation?.entries.isNotEmpty == true ? '项' : '章';
-    if (pageGroups.isNotEmpty) {
-      final pages = pageGroups.fold<int>(
-        0,
-        (total, volume) => total + volume.length,
-      );
-      final rest = novel.directory.length - pages;
-      final summary = '$pages 页 · ${pageGroups.length} 组';
-      return rest > 0 ? '$summary · $rest $unit' : summary;
-    }
     final count = novel.directory.length;
     final volumes = groups.where((volume) => volume.title.isNotEmpty).length;
     return '${volumes > 0 ? '$volumes 卷 · ' : ''}$count $unit';
@@ -5464,7 +5452,7 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
                       ),
                       const SizedBox(height: 5),
                       AppText(
-                        '${volume.length} ${volume.firstPage != null ? '页' : (novel.navigation?.entries.isNotEmpty == true ? '项' : '章')}${cached == null ? '' : ' · $cached'}',
+                        '${volume.length} ${novel.navigation?.entries.isNotEmpty == true ? '项' : '章'}${cached == null ? '' : ' · $cached'}',
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.5,

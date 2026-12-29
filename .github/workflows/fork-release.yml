@@ -60,7 +60,7 @@ jobs:
           if [[ -z "$manager" ]]; then
             manager="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f -print -quit)"
           fi
-          "$manager" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1"
+          "$manager" --install "platforms;android-35" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1" "ndk;28.2.13676358"
           if [[ ! -f android/gradlew || ! -f android/gradle/wrapper/gradle-wrapper.jar ]]; then
             seed="$(mktemp -d)"
             trap 'rm -rf "$seed"' EXIT
@@ -98,6 +98,9 @@ jobs:
           }
           GRADLE
           flutter build apk --release --target-platform android-arm64 --no-pub
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt" dump badging build/app/outputs/flutter-apk/app-release.apk > "$RUNNER_TEMP/release-info"
+          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/release-info"
+          grep -Fx "targetSdkVersion:'37'" "$RUNNER_TEMP/release-info"
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-release-${{ github.run_id }}

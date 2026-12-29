@@ -12,6 +12,7 @@ import 'local_platform.dart';
 import 'reading_moment_export.dart';
 import 'reading_report_range.dart';
 import 'reading_statistics_data.dart';
+import 'reading_year_recap_page.dart';
 
 class ReadingReportPage extends StatefulWidget {
   const ReadingReportPage({
@@ -197,6 +198,24 @@ class _ReadingReportPageState extends State<ReadingReportPage> {
       child: ListView(
         padding: featurePadding(context),
         children: [
+          FeatureEntry(
+            key: const ValueKey('report-year-recap'),
+            title: '年度回顾',
+            subtitle: '按自然年回看本年书页，图片报告仍可保存和分享',
+            icon: Icons.menu_book_outlined,
+            onTap: _busy
+                ? null
+                : () => pushNovelPage<void>(
+                    context,
+                    ReadingYearRecapPage(
+                      state: widget.state,
+                      repository: widget.repository,
+                      now: widget.now,
+                    ),
+                    reduceMotion: widget.state.reduceMotion,
+                  ),
+          ),
+          const SizedBox(height: 16),
           GlassTextButton(
             key: const ValueKey('reading-report-range'),
             onPressed: _busy ? null : _pickRange,

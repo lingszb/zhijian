@@ -4,7 +4,7 @@
 
 ## 构建与启动
 
-CI 基线为 Flutter 3.47.9、JDK 17、Android SDK 36；本机版本、路径和设备 ID 必须现场确认。以下启动命令不授权设备功能测试，操作边界见[共享项目规则](../.agents/PROJECT_GUIDE.md#device-testing-authorization)：
+CI 基线为 Flutter 3.47.9、JDK 17、Android SDK 37.0（插件另需 35、36）；本机版本、路径和设备 ID 必须现场确认。以下启动命令不授权设备功能测试，操作边界见[共享项目规则](../.agents/PROJECT_GUIDE.md#device-testing-authorization)：
 
 ```powershell
 flutter pub get
@@ -15,6 +15,12 @@ adb -s <serial> install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
 `android-x64` 为本机模拟器构建；真实 ARM64 设备应使用 `--target-platform android-arm64`，CI 会构建该目标的 Debug APK，设备运行验收另行记录。本地 Release 预览包默认使用独立的 `org.mewx.wenku8_flutter.source_preview` applicationId。
+
+### Android 17 构建基线
+
+安装 SDK Platform 35、36、37.0，Build Tools 36.0.0、NDK 28.2.13676358 与 CMake 3.22.1。应用以 37 编译并面向 37，最低 API 24。Flutter 3.47.9 使用 AGP 9.1.1 内置 Kotlin，settings 中仅声明 Kotlin 2.3.20 插件版本供构建解析。保留 android.newDsl=false，待 Flutter Gradle 插件支持新版扩展类型再移除。
+
+Windows 下建议将 PUB_CACHE 设置为与工作树同盘的本地缓存目录，随后在同一环境中执行 flutter pub get 和构建。跨盘时 Kotlin 增量编译可能报告 different roots。依赖升级后检查 pubspec.lock 与 Android 插件注册，并验证旧偏好仍可读取。
 
 ## 当前范围
 

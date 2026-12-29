@@ -89,12 +89,16 @@ internal object ReadingWidgetCards {
                 views.setViewVisibility(R.id.widget_rendered_date, View.VISIBLE)
                 views.setTextViewText(R.id.widget_rendered_date, "截至 " + card.optString("localDay").replace('-', '.'))
             }
-            val route = when (design) { "memory" -> "moments"; "quote" -> "excerpts"; else -> "statistics" }
+            val route = when (design) { "memory" -> "moments"; "quote" -> "excerpts"; "desk" -> if (card.optBoolean("hasRecent")) "continue" else "statistics"; else -> "statistics" }
             views.setOnClickPendingIntent(R.id.reading_widget_root, open(c, id, route))
             views.setContentDescription(R.id.widget_rendered_face, card.getString("name"))
-            if (family == 2 && card.optBoolean("hasRecent")) {
+            if ((family == 2 && card.optBoolean("hasRecent") && design != "desk") || (design == "desk" && card.optBoolean("hasRecent"))) {
                 views.setViewVisibility(R.id.widget_recent_action, View.VISIBLE)
                 views.setOnClickPendingIntent(R.id.widget_recent_action, open(c, id, "continue"))
+            }
+            views.setViewVisibility(R.id.widget_desk_stats, if (design == "desk") View.VISIBLE else View.GONE)
+            if (design == "desk") {
+                views.setOnClickPendingIntent(R.id.widget_desk_stats, open(c, id, "statistics"))
             }
             if (design == "quote") {
                 val quotes = card.optJSONArray("quotes") ?: JSONArray(); val selected = prefs(c).getString("quote_$id", null)

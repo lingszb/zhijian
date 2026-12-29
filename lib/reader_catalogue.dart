@@ -103,9 +103,6 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
   }
 
   late final _volumes = widget.novel.directoryVolumes;
-  late final bool _hasPageGroups = _volumes.any(
-    (volume) => volume.firstPage != null,
-  );
   late final Set<String> _expanded = {
     for (final volume in _volumes)
       if (_current >= volume.start && _current < volume.end) volume.key,
@@ -135,16 +132,6 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
     if (text.isEmpty) return List.generate(chapters.length, (index) => index);
     final number = int.tryParse(text);
     if (number != null) {
-      final pages = <int>[];
-      for (final volume in _volumes) {
-        final first = volume.firstPage;
-        if (first != null &&
-            number >= first &&
-            number - first < volume.length) {
-          pages.add(volume.start + (number - first));
-        }
-      }
-      if (_hasPageGroups) return pages;
       return number > 0 && number <= chapters.length ? [number - 1] : [];
     }
     return [
@@ -289,7 +276,7 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
                     inputKey: const ValueKey('reader-chapter-search'),
                     controller: _search,
                     focusNode: _searchFocus,
-                    hint: _hasPageGroups ? '搜索目录或输入页码' : '搜索章节名或输入章序',
+                    hint: '搜索章节名或输入章序',
                     onChanged: _filterChanged,
                     onSubmitted: (_) => FocusScope.of(context).unfocus(),
                   ),
@@ -417,7 +404,7 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
               ),
               const SizedBox(width: 8),
               AppText(
-                '${volume.length} ${volume.firstPage == null ? '章' : '页'}',
+                '${volume.length} 章',
                 style: const TextStyle(fontSize: 11),
               ),
               const SizedBox(width: 10),

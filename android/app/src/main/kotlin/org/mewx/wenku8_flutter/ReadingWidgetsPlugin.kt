@@ -206,7 +206,7 @@ open class ReadingWidgetProvider(private val family: Int) : AppWidgetProvider() 
                     }
                 val intent = Intent(context, ReaderActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(widgetDestination, if (design == "memory") "moments" else "statistics")
+                    putExtra(widgetDestination, if (design == "memory") "moments" else if (design == "desk") "continue" else "statistics")
                 }
                 designed.setOnClickPendingIntent(R.id.reading_widget_root, PendingIntent.getActivity(context, id, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

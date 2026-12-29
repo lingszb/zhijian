@@ -5,7 +5,8 @@ enum ReadingWidgetDesign {
   week('本周热力', '让一周的阅读有迹可循'),
   calendar('阅读日历', '把日子连成一片风景'),
   memory('阅读纪念', '为读过的故事留一席位置'),
-  quote('摘录卡', '把喜欢的句子留在身边');
+  quote('摘录卡', '把喜欢的句子留在身边'),
+  desk('续读与统计', '同一张卡片里继续阅读并查看统计');
 
   const ReadingWidgetDesign(this.label, this.description);
   final String label, description;

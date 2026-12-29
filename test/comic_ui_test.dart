@@ -162,7 +162,7 @@ Future<void> _settleWrites(WidgetTester tester, SharedPreferences prefs) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('directoryVolumes folds consecutive page rows and keeps the rest', () {
+  test('directoryVolumes keeps authored novel-style volumes and page rows', () {
     final book = Novel(
       id: 1,
       title: '分卷漫画',
@@ -200,34 +200,58 @@ void main() {
       ],
     );
     final groups = book.directoryVolumes;
-    final pageGroups = groups
-        .where((group) => group.firstPage != null)
-        .toList(growable: false);
-    expect(pageGroups.map((group) => group.title), [
-      '第一卷 · 第 1–20 页',
-      '第一卷 · 第 21–40 页',
-      '第一卷 · 第 41–45 页',
-    ]);
-    expect(pageGroups.map((group) => group.firstPage), [1, 21, 41]);
-    expect(pageGroups.map((group) => group.length), [20, 20, 5]);
-    // Runs shorter than 20 pages and real headings stay as authored rows.
-    final other = groups
-        .where((group) => group.firstPage == null)
-        .toList(growable: false);
-    expect(other.map((group) => group.title), ['第一卷', '第一卷', '第二卷']);
-    expect(other.map((group) => (group.start, group.end)), [
-      (0, 1),
-      (46, 47),
+    expect(groups.map((group) => group.title), ['第一卷', '第二卷']);
+    expect(groups.map((group) => (group.start, group.end)), [
+      (0, 47),
       (47, 51),
     ]);
+    expect(groups.every((group) => group.firstPage == null), isTrue);
+    expect(book.directory[1].title, '第 1 页');
     expect(book.directory[47].title, '第二卷');
     expect(book.directory[50].title, '短篇');
     expect(book.directory[1].chapter, 1);
     expect(book.directoryIndexFor(25), 25);
   });
 
+  test(
+    'saved comic progress and bookmarks survive authored chapter rows',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = await LibraryState.load();
+      addTearDown(state.dispose);
+      final book = Novel(
+        id: 88,
+        title: '分页漫画',
+        author: '作者',
+        genre: '',
+        summary: '',
+        colors: const [],
+        chapters: [
+          for (var i = 1; i <= 25; i++) NovelChapter('第 $i 页', '', id: i),
+        ],
+      );
+      await state.rememberNovel(book);
+      await state.savePosition(
+        novel: book,
+        chapter: 21,
+        offset: 0,
+        maximum: 1,
+        width: 360,
+        paragraphIndex: 0,
+      );
+      final position = state.positionFor(book.id)!;
+      await state.addBookmark(novel: book, position: position, quote: '第 22 页');
+      expect(book.directoryVolumes, hasLength(1));
+      expect(book.directory[21].title, '第 22 页');
+      expect(position.chapterId, 22);
+      expect(state.chapterForPosition(book, position), 21);
+      expect(state.bookmarksFor(book.id).single.position.chapterId, 22);
+      expect(book.directoryIndexFor(21), 21);
+    },
+  );
+
   testWidgets(
-    'reader catalogue searches folded page groups and shows the page unit',
+    'reader catalogue lists authored page rows and searches chapter order',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -268,8 +292,8 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expect(find.text('第 1–20 页'), findsOneWidget);
-      expect(find.text('20 页'), findsOneWidget);
+      expect(find.text('第 1–20 页'), findsNothing);
+      expect(find.text('第 1 页'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('reader-catalogue-search-toggle')),
       );

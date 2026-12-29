@@ -90,6 +90,7 @@ class ReadingWidgetCards extends ChangeNotifier {
     ReadingWidgetDesign.calendar,
     ReadingWidgetDesign.memory,
     ReadingWidgetDesign.quote,
+    ReadingWidgetDesign.desk,
   ];
   final LibraryState state;
   List<ReadingWidgetCardConfig> _cards = [];
@@ -277,7 +278,8 @@ class ReadingWidgetCards extends ChangeNotifier {
           'images': images,
           'localDay': widgetDate(base.localDay),
           'hasRecent':
-              card.design == ReadingWidgetDesign.focus &&
+              (card.design == ReadingWidgetDesign.focus ||
+                  card.design == ReadingWidgetDesign.desk) &&
               card.showBookDetails &&
               base.currentBook != null,
           'quotes': card.design == ReadingWidgetDesign.quote

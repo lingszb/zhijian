@@ -30,6 +30,9 @@ internal class ReadingWidgetContent(json: JSONObject?) {
     val hasMoment = completion != null
     val finished = completion?.optBoolean("finished", true) != false
     private val showBookDetails = json?.optBoolean("showBookDetails") == true
+    private val current = json?.optJSONObject("currentBook")
+    val resumeTitle = if (showBookDetails && current != null && !current.isNull("title")) current.optString("title") else ""
+    val resumeChapter = if (showBookDetails && current != null && !current.isNull("chapter")) current.optString("chapter") else ""
     private fun privateText(key: String): String =
         if (showBookDetails && completion != null && !completion.isNull(key)) completion.optString(key) else ""
     val bookTitle = privateText("title")

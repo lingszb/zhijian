@@ -152,6 +152,10 @@ void main() {
           await fakeChannel.emitFromHost('openReadingSurface', target);
         }
         await fakeChannel.emitFromHost('openReadingSurface', null);
+        await fakeChannel.emitFromHost('openReadingSurface', 12);
+        await fakeChannel.emitFromHost('openReadingSurface', {
+          'destination': 'statistics',
+        });
         await fakeChannel.emitFromHost('unexpectedMethod', 'statistics');
 
         expect(opened, validDestinations);

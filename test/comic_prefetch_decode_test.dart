@@ -402,4 +402,47 @@ void main() {
       expect(cache.prefetchRecordedResults, 1);
     },
   );
+
+  testWidgets(
+    'prefetch decode timeout keeps the slot until the hung decode ends',
+    (tester) async {
+      final bytes = await _pixels(tester, width: 400, height: 200);
+      final cache = ReaderIllustrationCache(
+        offlineReader: (_) async => bytes,
+        prefetchDecodeTimeout: const Duration(milliseconds: 40),
+      );
+      addTearDown(cache.clearMemory);
+      late final Completer<void> gate;
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (value) {
+              context = value;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        gate = Completer<void>();
+        cache.precacheOverride = (provider, onError) => gate.future;
+        final running = cache.prefetch(
+          ['cached-image:timeout'],
+          context: context,
+          available: const Size(400, 800),
+          current: () => true,
+          comicWidth: (size) => comicDecodeWidth(size, 200, detail: false),
+        );
+        await _until(() => cache.prefetchDecodeActive == 1);
+        await running;
+        expect(cache.prefetchDecodeActive, 1);
+        expect(cache.prefetchRecordedResults, 0);
+        gate.complete();
+        await _until(() => cache.prefetchDecodeActive == 0);
+      });
+      expect(cache.prefetchDecodePeak, 1);
+      expect(cache.prefetchDecodeActive, 0);
+    },
+  );
 }

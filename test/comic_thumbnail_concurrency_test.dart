@@ -281,5 +281,26 @@ void main() {
         expect(queue.peakInFlight, 1);
       },
     );
+
+    test(
+      'stuck visible decode times out without starting the thumbnail',
+      () async {
+        final pending = Completer<void>();
+        final queue = ComicThumbnailQueue(
+          maxConcurrent: 1,
+          visibleDecode: () => pending.future,
+          visibleDecodeTimeout: const Duration(milliseconds: 40),
+        );
+        var started = 0;
+        queue.schedule(() async {
+          started++;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(started, 0);
+        expect(queue.started, 0);
+        expect(queue.inFlight, 0);
+        pending.complete();
+      },
+    );
   });
 }

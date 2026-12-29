@@ -127,6 +127,7 @@ class ComicThumbnailQueue {
     required this.maxConcurrent,
     this.visibleDecode,
     this.shouldRun,
+    this.visibleDecodeTimeout = const Duration(seconds: 12),
   }) : assert(maxConcurrent > 0) {
     _lanes = List<Future<void>>.generate(
       maxConcurrent,
@@ -144,6 +145,9 @@ class ComicThumbnailQueue {
   /// Final check run inside the lane before starting a load (for example
   /// whether the overview is still open).
   final bool Function()? shouldRun;
+
+  /// A stuck visible-page decode must not pin thumbnail lanes forever.
+  final Duration visibleDecodeTimeout;
 
   late final List<Future<void>> _lanes;
   int _nextLane = 0;
@@ -169,7 +173,11 @@ class ComicThumbnailQueue {
           while (true) {
             final pending = visibleDecode?.call();
             if (pending == null) break;
-            await pending;
+            try {
+              await pending.timeout(visibleDecodeTimeout);
+            } on TimeoutException {
+              return;
+            }
             // A completed decode that is still referenced must not spin the lane.
             if (identical(visibleDecode?.call(), pending)) break;
           }

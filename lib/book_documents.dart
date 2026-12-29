@@ -69,6 +69,13 @@ class BookScanFolder {
   final bool allStorage;
 }
 
+/// A pending system-open payload that could not be parsed.
+/// [acknowledged] is true when the inbox item was finished by id.
+class BookOpenRequestException extends FormatException {
+  const BookOpenRequestException(super.message, {this.acknowledged = false});
+  final bool acknowledged;
+}
+
 class BookOpenRequest {
   const BookOpenRequest({
     required this.id,
@@ -80,17 +87,29 @@ class BookOpenRequest {
     this.canMove = false,
     this.error,
   });
-  factory BookOpenRequest.fromMap(Map<dynamic, dynamic> value) =>
-      BookOpenRequest(
-        id: value['id'] as String,
-        name: value['name'] as String,
-        canLink: value['canLink'] == true,
-        sourceName: value['sourceName'] as String?,
-        sourceLocation: value['sourceLocation'] as String?,
-        canLocate: value['canLocate'] == true,
-        canMove: value['canMove'] == true,
-        error: value['error'] as String?,
-      );
+  factory BookOpenRequest.fromMap(Map<dynamic, dynamic> value) {
+    final id = value['id'];
+    final name = value['name'];
+    if (id is! String || id.isEmpty || name is! String || name.isEmpty) {
+      throw const FormatException('外部打开请求无效');
+    }
+    String? optionalText(Object? field, String label) {
+      if (field == null) return null;
+      if (field is String) return field;
+      throw FormatException('外部打开请求的 $label 无效');
+    }
+
+    return BookOpenRequest(
+      id: id,
+      name: name,
+      canLink: value['canLink'] == true,
+      sourceName: optionalText(value['sourceName'], 'sourceName'),
+      sourceLocation: optionalText(value['sourceLocation'], 'sourceLocation'),
+      canLocate: value['canLocate'] == true,
+      canMove: value['canMove'] == true,
+      error: optionalText(value['error'], 'error'),
+    );
+  }
   final String id, name;
 
   /// Whether the supplied source can be retained without another file picker.
@@ -183,7 +202,17 @@ class BookDocuments {
     final value = await channel.invokeMapMethod<String, dynamic>(
       'pendingBookOpen',
     );
-    return value == null ? null : BookOpenRequest.fromMap(value);
+    if (value == null) return null;
+    try {
+      return BookOpenRequest.fromMap(value);
+    } on FormatException catch (error) {
+      final id = value['id'];
+      if (id is String && id.isNotEmpty) {
+        await finishOpen(id);
+        throw BookOpenRequestException(error.message, acknowledged: true);
+      }
+      throw BookOpenRequestException(error.message);
+    }
   }
 
   Future<BookDocumentSelection> resolveOpen(

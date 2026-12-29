@@ -181,27 +181,37 @@ void main() {
       expect(coerced.canMove, isFalse);
     });
 
-    test('throws TypeError for invalid or missing typed fields', () async {
-      final documents = BookDocuments();
-      final badPayloads = <Map<String, dynamic>>[
-        {'name': 'missing-id.epub'},
-        {'id': 42, 'name': 'int-id.epub'},
-        {'id': 'missing-name'},
-        {'id': 'int-name', 'name': 123},
-        {'id': 'bad-source', 'name': 'a.epub', 'sourceName': 99},
-        {'id': 'bad-location', 'name': 'a.epub', 'sourceLocation': false},
-        {'id': 'bad-error', 'name': 'a.epub', 'error': 404},
-      ];
+    test(
+      'throws FormatException for invalid or missing typed fields',
+      () async {
+        final documents = BookDocuments();
+        final badPayloads = <Map<String, dynamic>>[
+          {'name': 'missing-id.epub'},
+          {'id': 42, 'name': 'int-id.epub'},
+          {'id': 'missing-name'},
+          {'id': 'int-name', 'name': 123},
+          {'id': 'bad-source', 'name': 'a.epub', 'sourceName': 99},
+          {'id': 'bad-location', 'name': 'a.epub', 'sourceLocation': false},
+          {'id': 'bad-error', 'name': 'a.epub', 'error': 404},
+        ];
 
-      for (final payload in badPayloads) {
-        fakeChannel.pendingQueue.add(payload);
-        await expectLater(
-          documents.pendingOpen(),
-          throwsA(isA<TypeError>()),
-          reason: 'Expected TypeError for payload: $payload',
-        );
-      }
-    });
+        for (final payload in badPayloads) {
+          fakeChannel.pendingQueue.add(payload);
+          await expectLater(
+            documents.pendingOpen(),
+            throwsA(isA<BookOpenRequestException>()),
+            reason: 'Expected BookOpenRequestException for payload: $payload',
+          );
+        }
+        expect(fakeChannel.finishedIds, [
+          'missing-name',
+          'int-name',
+          'bad-source',
+          'bad-location',
+          'bad-error',
+        ]);
+      },
+    );
   });
 
   group('BookOpenMonitor', () {
@@ -525,6 +535,80 @@ void main() {
 
         expect(fakeChannel.pendingCalls, 1);
         expect(settled, [false]);
+      },
+    );
+
+    testWidgets('malformed pending request is finished and does not crash', (
+      tester,
+    ) async {
+      final state = await createState();
+      addTearDown(state.library.dispose);
+      addTearDown(state.books.dispose);
+
+      fakeChannel.pendingQueue.addAll([
+        {'id': 'bad-open', 'name': 12},
+        {'id': 'open-after-bad', 'name': 'story.epub', 'canLink': false},
+      ]);
+      fakeChannel.onResolve = (id, copy) => {
+        'name': 'story.epub',
+        'path': '/fake/$id.epub',
+      };
+
+      final opened = <Novel>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BookOpenMonitor(
+              books: state.books,
+              library: state.library,
+              onOpen: (novel) async => opened.add(novel),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await flushAsync(tester);
+
+      expect(fakeChannel.finishedIds, contains('bad-open'));
+      expect(opened.map((novel) => novel.title), ['story.epub']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'pending request without id stops draining instead of spinning',
+      (tester) async {
+        final state = await createState();
+        addTearDown(state.library.dispose);
+        addTearDown(state.books.dispose);
+
+        fakeChannel.pendingQueue.addAll([
+          {'name': 'missing-id.epub'},
+          {
+            'id': 'open-after-missing-id',
+            'name': 'story.epub',
+            'canLink': false,
+          },
+        ]);
+
+        final opened = <Novel>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BookOpenMonitor(
+                books: state.books,
+                library: state.library,
+                onOpen: (novel) async => opened.add(novel),
+                child: const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        );
+        await flushAsync(tester);
+
+        expect(fakeChannel.pendingCalls, 1);
+        expect(fakeChannel.finishedIds, isEmpty);
+        expect(opened, isEmpty);
+        expect(tester.takeException(), isNull);
       },
     );
 

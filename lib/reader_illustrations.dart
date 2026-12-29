@@ -46,6 +46,7 @@ class ReaderIllustrationCache {
     this.offlineReader,
     this.maxBytes = 32 * 1024 * 1024,
     this.maxPrefetchDecodes = 1,
+    this.prefetchDecodeTimeout = const Duration(seconds: 12),
   }) : assert(maxPrefetchDecodes > 0);
   static final shared = ReaderIllustrationCache();
 
@@ -58,6 +59,10 @@ class ReaderIllustrationCache {
   /// Generations share the budget; a finished stale decode wakes the current
   /// generation instead of letting it overlap unboundedly.
   final int maxPrefetchDecodes;
+
+  /// Speculative decode and slot-wait bound. A stuck decode keeps its slot
+  /// until it actually finishes, so the in-flight cap is not released early.
+  final Duration prefetchDecodeTimeout;
   final _prefetchDecodeWaiters = <Completer<void>>[];
   int _activePrefetchDecodes = 0;
   int _peakPrefetchDecodes = 0;
@@ -424,17 +429,32 @@ class ReaderIllustrationCache {
             context.mounted && active() && _current(url, request.source);
         if (!await _waitForPrefetchDecode(isCurrent)) return;
         var failed = false;
+        var released = false;
+        var holdSlot = false;
+        void releaseOnce() {
+          if (released) return;
+          released = true;
+          _releasePrefetchDecode();
+        }
+
         try {
           if (!context.mounted) return;
           final override = precacheOverride;
           void onError(Object error, StackTrace? stack) => failed = true;
-          if (override != null) {
-            await override(provider, onError);
-          } else {
-            await precacheImage(provider, context, onError: onError);
+          final decode = override != null
+              ? override(provider, onError)
+              : precacheImage(provider, context, onError: onError);
+          try {
+            await decode.timeout(prefetchDecodeTimeout);
+          } on TimeoutException {
+            failed = true;
+            holdSlot = true;
+            unawaited(decode.then<void>((_) {}, onError: (Object _) {}));
+            unawaited(decode.whenComplete(releaseOnce));
+            return;
           }
         } finally {
-          _releasePrefetchDecode();
+          if (!holdSlot) releaseOnce();
         }
         if (!failed && provider is ResizeImage && isCurrent()) {
           _prefetchRecordedResults++;
@@ -459,7 +479,12 @@ class ReaderIllustrationCache {
       }
       final waiter = Completer<void>();
       _prefetchDecodeWaiters.add(waiter);
-      await waiter.future;
+      try {
+        await waiter.future.timeout(prefetchDecodeTimeout);
+      } on TimeoutException {
+        _prefetchDecodeWaiters.remove(waiter);
+        return false;
+      }
     }
   }
 

@@ -4,7 +4,7 @@
 
 日期：2026-12-29。任务工作树：`android17-v020`。分支：`feat/android17-v020`。开工提交：`634d449ed1db46b1089d66e0a4efef948e5e307a`，与 `origin/feat/android17-v020` 一致。对照基线：`master` / `origin/master` 的 `901bd61fcca2feb2551f7db1acddf41d701a836b`。草稿 PR：[\#45](https://github.com/lingszb/zhijian/pull/45)。总任务：[\#44](https://github.com/lingszb/zhijian/issues/44)。
 
-本文供 Astra 复盘和 review。主代理按 Issue \#44 / `docs/ANDROID17_MIGRATION.md` 的阶段持续推进 0.2.0，重点是 Android 17 迁移。子代理一律通过 Herdr Core `hc` 可见派遣。模块验收由主代理统一完成。未提交、未推送、未改版本号。设备安装与功能验收未授权，未执行。主工作树 `master` 保持干净。
+本文供 Astra 复盘和 review。主代理按 Issue \#44 / `docs/ANDROID17_MIGRATION.md` 的阶段持续推进 0.2.0，重点是 Android 17 迁移。子代理一律通过 Herdr Core `hc` 可见派遣。模块验收由主代理统一完成。第六波结束时成果仍未提交；其后按用户授权做了本地阶段提交，仍未推送、未改版本号。设备安装与功能验收未授权，未执行。主工作树 `master` 保持干净。
 
 ## 1. 给审查方的核对入口
 
@@ -319,5 +319,48 @@ T3 / T4 / M3 布局测试 / M2-1 / M2-2 / M4-1 代码验收后，主代理核对
 - M0 第一、三项：0.1.9 设备基线、升级样本、Android 16 / 17 行为差异。
 - M1 设备升级对照。
 - M2–M5 全部设备与发布门槛。
-- T5 清理验收。
-- Issue \#44 勾选与 PR 提交。本轮未获提交授权。
+- T5 清理验收。工程侧静态分析已清零，设备与升级回归仍待授权。
+- Issue \#44 勾选与 PR 提交。本地阶段提交已做，推送与远端 CI 仍待授权。
+
+## 7. 接手后亲自推进与阶段提交
+
+用户要求按 t11k 列出的方案推进，由主代理亲自操刀，并用阶段性 commit 记录。本段不再派遣子代理。`docs/ANDROID17_MIGRATION.md` 的 M2 / M3 / M4 / T5 条目继续不勾选。未推送，未改版本号，未做设备安装或功能验收。主工作树 `master` 仍为 `901bd61fcca2feb2551f7db1acddf41d701a836b`。
+
+### 阶段提交
+
+| 提交 | 说明 |
+| --- | --- |
+| `2a555c433ce774456dfbdeb976228ba6f35d056b` | 收口第六轮已验收的 56 个工程文件 |
+| `7cce0902f8657ec1431cf403fe298b977a045c9e` | 收口平台通道参数、外部打开与预读超时异常边界 |
+| `f43119c1b3cf333fd1e324c7d8c6380c1afa406a` | 清理剩余静态分析提示，并标注缩略图测试计数器 |
+| `c8e764604766d0c869eca0b5eacae86bb140ea34` | 阅读器离开时取消预读与缩略图超时计时器 |
+
+`origin/feat/android17-v020` 仍停在 `634d449ed1db46b1089d66e0a4efef948e5e307a`。
+
+### M2 异常边界
+
+- `ReadingWidgetBridge.start` 忽略非 `String` 的 `openReadingSurface` 参数。
+- `BookOpenRequest.fromMap` 对缺字段或错类型抛出 `BookOpenRequestException`。有 id 时先 `finishOpen` 再继续 drain；无 id 时停止本次 drain，避免空转。
+- `ReaderIllustrationCache.prefetch` 默认 12 秒超时。超时后保留解码槽位，直到在途解码结束。阅读器离开页面时取消超时计时器。
+- `ComicThumbnailQueue` 等待可见页解码时同样有 12 秒超时；超时不启动缩略图。漫画阅读器 dispose 时取消等待。
+- 定向测试：`test/book_open_monitor_test.dart`、`test/reading_widget_route_test.dart`、`test/comic_prefetch_decode_test.dart`、`test/comic_thumbnail_concurrency_test.dart`。
+
+### 小组件刷新隔离与隐私
+
+- `ReadingWidgetProvider.updateSafely` 按实例隔离刷新失败。
+- Dart `ReadingWidgetSnapshot.toJson` 与 Kotlin `publishSnapshot` 都在隐藏书名时去掉 `currentBook` 和纪念卡身份字段。卡片路径默认 `showBookDetails=false`，摘录来源在隐藏详情时为空。
+- 桌面实卡、冷启动和 RemoteViews 预算仍待设备授权。
+
+### T5 工程收口
+
+- `flutter analyze lib test --no-pub --no-fatal-infos`：无 issue。
+- 为 `ComicThumbnailQueue` 的 `inFlight` / `peakInFlight` / `started` 补上 `@visibleForTesting`。
+- 未做推测性的 M3 视觉重做。书架同质化、立体动效和交互演练场对照仍留待单独评审。
+
+### 全量回归与双架构构建
+
+- `flutter test --no-pub`：595 项全部通过。日志：`.tmp/verification/v020/accept-m2-t5-full-test.txt`。
+- ARM64 Release：`org.mewx.wenku8_flutter.source_preview`，`0.1.9` / `14`，compile/target 37，min 24，`arm64-v8a`，SHA-256 `519AF1067B82CDA6C5A9521AB167743E603D6EF383511920E7F31519F27C807D`。ZIP 与 6 个 ELF 均通过 16 KB 对齐。来源记录：`.tmp/verification/v020/accept-m2-t5-arm64-apk-provenance.txt`。
+- x64 Release：同一包名与 SDK，`x86_64`，SHA-256 `B11077720E4754E7EA1BDC05DDCF86D2B3FABA8784766AFD5A2E81CAF4492236`。ZIP 与 6 个 ELF 均通过 16 KB 对齐。来源记录：`.tmp/verification/v020/accept-m2-t5-x64-apk-provenance.txt`。
+- 两份 APK 都是本地 debug 预览签名，证书 SHA-256 `1ba576b596b19e702bd1c6ae5a2eee2fdb1c0b126d2589b22be45f708db508af`。未安装。
+- 未验证项：设备安装、升级对照、听书中断、本地网络授权、冷启动、桌面小组件、真机布局。PR / CI 需另行推送授权。

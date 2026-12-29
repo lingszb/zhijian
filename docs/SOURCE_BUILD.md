@@ -4,7 +4,7 @@
 
 ## 构建与启动
 
-CI 基线为 Flutter 3.47.9、JDK 17、Android SDK 36；本机版本、路径和设备 ID 必须现场确认。以下启动命令不授权设备功能测试，操作边界见[共享项目规则](../.agents/PROJECT_GUIDE.md#device-testing-authorization)：
+CI 基线为 Flutter 3.47.9、JDK 17、Android SDK 37.0（插件另需 35、36）；本机版本、路径和设备 ID 必须现场确认。以下启动命令不授权设备功能测试，操作边界见[共享项目规则](../.agents/PROJECT_GUIDE.md#device-testing-authorization)：
 
 ```powershell
 flutter pub get
@@ -15,6 +15,16 @@ adb -s <serial> install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
 `android-x64` 为本机模拟器构建；真实 ARM64 设备应使用 `--target-platform android-arm64`，CI 会构建该目标的 Debug APK，设备运行验收另行记录。本地 Release 预览包默认使用独立的 `org.mewx.wenku8_flutter.source_preview` applicationId。
+
+### Android 17 构建基线
+
+安装 SDK Platform 35、36、37.0，Build Tools 36.0.0、NDK 28.2.13676358 与 CMake 3.22.1。应用以 37 编译并面向 37，最低 API 24。Flutter 3.47.9 使用 AGP 9.1.1 内置 Kotlin，settings 中仅声明 Kotlin 2.3.20 插件版本供构建解析。保留 android.newDsl=false，待 Flutter Gradle 插件支持新版扩展类型再移除。
+
+Windows 下建议将 PUB_CACHE 设置为与工作树同盘的本地缓存目录，随后在同一环境中执行 flutter pub get 和构建。跨盘时 Kotlin 增量编译可能报告 different roots。依赖升级后检查 pubspec.lock 与 Android 插件注册，并验证旧偏好仍可读取。
+
+相对 v0.1.9，`pubspec.yaml` 没有新增直接依赖。为配合 AGP 9 内置 Kotlin，锁文件将 `jni_flutter` 升到 `1.0.4+1`、`shared_preferences_android` 升到 `2.5.4`、`url_launcher_android` 升到 `6.3.35`，并把解析所需的 Dart / Flutter SDK 下限一并抬高。回退这三项必须与 AGP 9、Gradle Wrapper 和内置 Kotlin 成组进行。设备端旧偏好读取仍待验收。
+
+面向 API 37 时，访问局域网地址需要 `ACCESS_LOCAL_NETWORK`。应用已在 Manifest 声明该权限；仅当云盘或自建语音的主机被判定为私网时才检查并请求。拒绝或无法确认权限时保留已保存配置，不把失败伪装成普通连接错误。公网地址不触发该请求。设备上的授权弹窗、拒绝和撤销仍待验收。
 
 ## 当前范围
 
@@ -31,7 +41,7 @@ adb -s <serial> install -r build/app/outputs/flutter-apk/app-release.apk
 
 已移除文库发现/排行榜、在线搜索、出版分类、账号/签到、文库云书架、评论/推荐、在线详情/目录/正文请求、站点下载、站点封面/插图传输和在线续读交接。旧正文与插图缓存只读保留，缺失内容提示导入本地文件；不会自动删除历史书籍、阅读进度、书签和备份。
 
-本地搜索、作者与标签检索、纪念与摘录图片分享、TXT/EPUB 封面与插图仍保留。独立云盘、本地备份同步、系统/Edge TTS、字体与应用更新属于独立能力，本次未移除；因此这不是完全断网的应用。缺失模块的其他限制仍见上方列表。本次未新增依赖。
+本地搜索、作者与标签检索、纪念与摘录图片分享、TXT/EPUB 封面与插图仍保留。独立云盘、本地备份同步、系统/Edge TTS、字体与应用更新属于独立能力，本次未移除；因此这不是完全断网的应用。缺失模块的其他限制仍见上方列表。`pubspec.yaml` 没有新增直接依赖；Android 17 构建所需的锁文件插件变化见上方构建基线。
 
 ## Android 文件夹与共享存储扫描
 

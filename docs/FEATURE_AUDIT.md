@@ -20,6 +20,7 @@
 | 能力 | 可复核证据 | 实际边界 |
 | --- | --- | --- |
 | 局域网续读 | `local_platform.dart`、`lan_reading_sync.dart`、`lan_reading_page.dart` | nearbyReading 固定关闭，初始化空操作，接收值恒空，解析会报不支持。与独立备份和云盘功能分开 |
+| 本地网络权限 | `private_network.dart`、`NetworkStatusPlugin.kt`、`AndroidManifest.xml` | 已声明 `ACCESS_LOCAL_NETWORK`。仅私网云盘和自建语音地址会检查并请求；拒绝后保留配置。设备弹窗、拒绝和撤销未验。局域网续读仍不可用 |
 | 听书声音增强 | `listening/enhancement.dart`、`enhancement_controls.dart` | 清晰、温暖和增益有数据模型，但配置与写入总是复位，无音效处理。系统与自定义朗读不受此结论影响 |
 | 文档转换 | Android `BookArchiveImport.kt`、`portable_book_prepare.dart` | 原生入口只放行 TXT、EPUB。BookMarkupImport 无转换体，PDF 入口直接抛不支持。词典 MOBI 支持不等于可导入 MOBI 书籍 |
 | 报告高级定制 | `reading_report_page.dart` | 已支持配色和可选签名，模板切换与模块排序仍未开放 |

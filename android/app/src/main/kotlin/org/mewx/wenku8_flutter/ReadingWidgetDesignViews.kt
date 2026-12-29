@@ -13,7 +13,7 @@ import org.json.JSONObject
 /** Four content-first native compositions; classic snapshots keep their original views. */
 internal object ReadingWidgetDesignViews {
     fun id(json: JSONObject?): String = json?.optString("layoutId")
-        ?.takeIf { it in listOf("focus", "week", "calendar", "memory") } ?: "classic"
+        ?.takeIf { it in listOf("focus", "week", "calendar", "memory", "desk") } ?: "classic"
 
     fun create(context: Context, content: ReadingWidgetContent, design: String,
                family: Int, width: Int, height: Int): RemoteViews {
@@ -24,6 +24,7 @@ internal object ReadingWidgetDesignViews {
             "focus" -> R.layout.reading_widget_design_focus
             "week" -> R.layout.reading_widget_design_week
             "calendar" -> R.layout.reading_widget_design_calendar
+            "desk" -> R.layout.reading_widget_design_desk
             else -> R.layout.reading_widget_design_memory
         }
         val views = RemoteViews(context.packageName, layout)
@@ -76,6 +77,24 @@ internal object ReadingWidgetDesignViews {
                         "${it.date}：${it.seconds?.let { value -> ReadingWidgetContent.minutes(value) + " 分钟" } ?: "未记录"}"
                     })
                 }
+            }
+            "desk" -> {
+                text(R.id.design_heading, "续读与统计")
+                text(R.id.design_value, content.resumeTitle.ifBlank { "继续阅读" })
+                text(
+                    R.id.design_detail,
+                    listOfNotNull(
+                        content.resumeChapter.takeIf { it.isNotBlank() && family > 0 },
+                        "今日 ${ReadingWidgetContent.minutes(content.todaySeconds)} 分钟",
+                        "连续 ${content.streakText} 天",
+                        if (family > 0) "近7日 ${content.weekMinutes} 分钟" else null,
+                    ).joinToString(" · "),
+                )
+                views.setTextViewTextSize(
+                    R.id.design_value,
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (family == 2) 26f else if (family == 1) 20f else 16f,
+                )
             }
             "calendar" -> {
                 text(R.id.design_heading, "阅读日历")

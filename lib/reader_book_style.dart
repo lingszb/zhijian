@@ -76,6 +76,7 @@ class ReaderBookStyle {
     'backgroundImage',
     'backgroundOpacity',
     'backgroundFit',
+    'maxContentWidth',
   };
 
   Map<String, Object?> toJson() => {

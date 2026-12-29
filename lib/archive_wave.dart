@@ -265,10 +265,7 @@ class _ArchiveFileCarouselState extends State<ArchiveFileCarousel>
           // Use the browsing pane's actual width, not the device width.
           // Opening an existing workspace detail pane naturally returns
           // this shelf to its compact form instead of nesting two splits.
-          final wide =
-              widget.showChrome &&
-              constraints.maxWidth >= 880 &&
-              MediaQuery.orientationOf(context) == Orientation.landscape;
+          final wide = widget.showChrome && constraints.maxWidth >= 880;
           final width = math.min(
             constraints.maxWidth,
             ArchiveShelfGeometry.maxViewportWidth,

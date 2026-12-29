@@ -218,13 +218,32 @@ class _BookOpenMonitorState extends State<BookOpenMonitor>
       do {
         _requested = false;
         while (mounted && _foreground) {
-          final request = await documents.pendingOpen();
+          final BookOpenRequest? request;
+          try {
+            request = await documents.pendingOpen();
+          } on BookOpenRequestException catch (error) {
+            sawRequest = true;
+            if (mounted) {
+              showNovelFeedback(context, linkedTextFailureMessage(error));
+            }
+            // Without an id the inbox item cannot be finished. Stop this
+            // drain so a sticky malformed payload cannot spin forever.
+            if (!error.acknowledged) break;
+            continue;
+          } on FormatException catch (error) {
+            sawRequest = true;
+            if (mounted) {
+              showNovelFeedback(context, linkedTextFailureMessage(error));
+            }
+            break;
+          }
           if (request == null || !mounted) break;
+          final pending = request;
           sawRequest = true;
           widget.onOpenRequested?.call();
           try {
-            if (request.error case final error?) throw FormatException(error);
-            final resolved = await _resolve(request);
+            if (pending.error case final error?) throw FormatException(error);
+            final resolved = await _resolve(pending);
             if (!mounted) break;
             if (resolved == null) continue;
             final selected = resolved.selection;
@@ -236,7 +255,7 @@ class _BookOpenMonitorState extends State<BookOpenMonitor>
               onImported: (report) async {
                 if (!mounted) return;
                 final completed = resolved.move
-                    ? await _finishMove(request, report)
+                    ? await _finishMove(pending, report)
                     : report;
                 if (!mounted) return;
                 if (completed.bookIds.length == 1 &&
@@ -262,7 +281,7 @@ class _BookOpenMonitorState extends State<BookOpenMonitor>
               showNovelFeedback(context, linkedTextFailureMessage(error));
             }
           } finally {
-            await documents.finishOpen(request.id);
+            await documents.finishOpen(pending.id);
             if (mounted) setState(() => _opening = null);
           }
         }

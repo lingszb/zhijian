@@ -231,7 +231,7 @@ Uint8List _illustratedNovelEpub() => _testEpub(
 );
 
 class _CountingStore extends LocalBookStore {
-  _CountingStore(Directory root) : super(root);
+  _CountingStore(super.root);
   final checked = <int>[];
   int? incomplete;
   @override

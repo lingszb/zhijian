@@ -213,14 +213,26 @@ class ReaderParagraphRegistry {
     return result;
   }
 
-  Iterable<(int, int, int)> visibleRanges(double top, double bottom, ReaderContent content) sync* {
+  Iterable<(int, int, int)> visibleRanges(
+    double top,
+    double bottom,
+    ReaderContent content,
+  ) sync* {
     for (final row in _measure()) {
-      if (row.top >= bottom || row.top + row.height <= top ||
-          row.index < 0 || row.index >= content.paragraphs.length) continue;
+      if (row.top >= bottom ||
+          row.top + row.height <= top ||
+          row.index < 0 ||
+          row.index >= content.paragraphs.length) {
+        continue;
+      }
       final length = content.paragraphs[row.index].length;
       final start = row.top >= top ? 0 : captureTextOffset(row.index, top);
-      final end = row.top + row.height <= bottom ? length : captureTextOffset(row.index, bottom);
-      if (start != null && end != null && end > start) yield (row.index, start, end);
+      final end = row.top + row.height <= bottom
+          ? length
+          : captureTextOffset(row.index, bottom);
+      if (start != null && end != null && end > start) {
+        yield (row.index, start, end);
+      }
     }
   }
 

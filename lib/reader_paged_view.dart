@@ -721,6 +721,7 @@ class _ReaderPagedViewState extends State<ReaderPagedView>
     _arrival.dispose();
     _paperClock.dispose();
     _turn.dispose();
+    ReaderIllustrationCache.shared.cancelPrefetchTimeouts();
     super.dispose();
   }
 
@@ -1905,7 +1906,8 @@ class _ReaderPagedViewState extends State<ReaderPagedView>
               // A second drag can take over a settling sheet past halfway.
               // Rounding here would swap the two faces under the finger.
               final position = (pager.page ?? _edgeSlots) - _edgeSlots;
-              final resume = _effect == ReaderPageEffect.paper &&
+              final resume =
+                  _effect == ReaderPageEffect.paper &&
                   _swipeOrigin != null &&
                   _turnSpread != null &&
                   (_turnSpread! - _swipeOrigin!).abs() == 1 &&
@@ -1946,7 +1948,8 @@ class _ReaderPagedViewState extends State<ReaderPagedView>
               _finishBoundary(boundary);
             }
             setState(() {
-              final returned = _effect == ReaderPageEffect.paper &&
+              final returned =
+                  _effect == ReaderPageEffect.paper &&
                   spread == _swipeOrigin &&
                   _chapterOutgoing == null;
               _swipeOrigin = null;

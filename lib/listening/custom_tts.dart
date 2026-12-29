@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../private_network.dart';
 import 'models.dart';
 
 enum CustomSpeechProtocol { microsoftSsml, openAiSpeech }
@@ -202,9 +203,11 @@ class CustomSpeechSettings extends ChangeNotifier {
 class CustomSpeechClient {
   const CustomSpeechClient({
     this.clientFactory,
+    this.localNetwork,
     this.timeout = const Duration(seconds: 45),
   });
   final HttpClient Function()? clientFactory;
+  final LocalNetworkPermission? localNetwork;
   final Duration timeout;
   static const maximumAudioBytes = 8 * 1024 * 1024;
 
@@ -231,6 +234,19 @@ class CustomSpeechClient {
         '语音文本为空或过长，请选择较短语段',
         kind: SpeechFailureKind.content,
       );
+    }
+    final endpointUri = Uri.parse(config.endpoint);
+    if (classifyUriNetwork(endpointUri) != HostNetworkKind.public) {
+      try {
+        await cancellation.wait(
+          (localNetwork ?? LocalNetworkPermission.instance).ensureAccessForUri(
+            endpointUri,
+          ),
+        );
+        cancellation.check();
+      } on LocalNetworkAccessException catch (error) {
+        throw SpeechFailure(error.message);
+      }
     }
     final client = (clientFactory?.call() ?? HttpClient())
       ..connectionTimeout = const Duration(seconds: 10);

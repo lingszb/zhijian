@@ -21,4 +21,6 @@
         android:contentDescription="换一条摘录" android:visibility="gone" />
     <TextView android:id="@+id/widget_recent_action" android:layout_width="match_parent" android:layout_height="54dp"
         android:layout_gravity="bottom" android:contentDescription="继续上次阅读" android:visibility="gone" />
+    <TextView android:id="@+id/widget_desk_stats" android:layout_width="match_parent" android:layout_height="72dp"
+        android:layout_gravity="top" android:contentDescription="查看阅读统计" android:visibility="gone" />
 </FrameLayout>

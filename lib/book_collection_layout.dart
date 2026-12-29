@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'library_reflow.dart';
 import 'native_effects.dart';
 import 'book_grid_density.dart';
@@ -255,10 +256,12 @@ class BookCollectionView extends StatelessWidget {
     builder: (context, constraints) => CustomScrollView(
       physics: physics,
       clipBehavior: LibraryReflowScope.clipOf(context),
-      cacheExtent: BookCollectionLayout.cacheExtentFor(
-        constraints.maxWidth - padding.horizontal,
-        base: 250,
-        grid: grid,
+      scrollCacheExtent: ScrollCacheExtent.pixels(
+        BookCollectionLayout.cacheExtentFor(
+          constraints.maxWidth - padding.horizontal,
+          base: 250,
+          grid: grid,
+        ),
       ),
       slivers: [
         SliverPadding(

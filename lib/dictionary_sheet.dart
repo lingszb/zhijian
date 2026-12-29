@@ -647,7 +647,7 @@ class _DictionaryManagementSheetState extends State<DictionaryManagementSheet> {
                     key: const ValueKey('dictionary-priority-list'),
                     buildDefaultDragHandles: false,
                     itemCount: widget.store.dictionaries.length,
-                    onReorder: (from, to) {
+                    onReorderItem: (from, to) {
                       if (!_busy) {
                         _perform(() => widget.store.reorder(from, to));
                       }

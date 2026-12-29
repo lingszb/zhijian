@@ -7,9 +7,9 @@ internal class ReadingWidgetSkin(val id: String, date: String) {
     private val month = date.drop(5).take(2).toIntOrNull() ?: 1
     private val season = when (month) { in 3..5 -> 0; in 6..8 -> 1; in 9..11 -> 2; else -> 3 }
     private val seasons = listOf("#AF7D8B", "#5786A2", "#B18842", "#4F8985")
-    val background = Color.parseColor(when (id) { "night" -> "#101419"; "film" -> "#10100F"; "paper" -> "#ECECE5"; else -> "#F4F0E6" })
+    val background = Color.parseColor(when (id) { "night" -> "#101419"; "film" -> "#10100F"; "paper" -> "#ECECE5"; "ink" -> "#EDF2EB"; else -> "#F4F0E6" })
     val ink = Color.parseColor(if (id == "night" || id == "film") "#F6F1E6" else "#272C29")
-    val accent = Color.parseColor(when (id) { "seasons" -> seasons[season]; "night", "film" -> "#DCB65E"; "paper" -> "#606D5D"; else -> "#4F8985" })
+    val accent = Color.parseColor(when (id) { "seasons" -> seasons[season]; "night", "film" -> "#DCB65E"; "paper" -> "#606D5D"; "ink" -> "#356B56"; else -> "#4F8985" })
     val muted: Int get() = blend(ink, background, .65f)
     val secondary: Int get() = blend(ink, background, .12f)
     fun background(width: Int, height: Int, density: Float): Bitmap {
@@ -43,6 +43,12 @@ internal class ReadingWidgetSkin(val id: String, date: String) {
             "paper" -> {
                 paint.color = blend(accent, background, .3f); canvas.save(); canvas.rotate(7f, w-27, 4f)
                 canvas.drawRect(w-37,-2f,w-13,11f,paint); canvas.restore()
+            }
+            "ink" -> {
+                paint.color = blend(accent, background, .22f)
+                canvas.drawRect(w - 18f, 14f, w - 12f, h - 14f, paint)
+                paint.color = blend(ink, background, .1f)
+                canvas.drawRect(0f, h - 4f, w, h, paint)
             }
         }
         return bitmap

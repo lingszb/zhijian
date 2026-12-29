@@ -86,7 +86,7 @@ jobs:
             manager="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f -print -quit)"
           fi
           test -x "$manager"
-          "$manager" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1"
+          "$manager" --install "platforms;android-35" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1" "ndk;28.2.13676358"
 
       - name: Toolchain information
         run: |
@@ -100,7 +100,7 @@ jobs:
       # The public source snapshot tracks wrapper.properties but omits
       # gradlew, gradlew.bat and gradle-wrapper.jar. Generate those files from
       # the pinned Flutter SDK template without replacing Android project files
-      # or the repository's Gradle 8.14 wrapper.properties.
+      # or the repository's Gradle 9.3.1 wrapper.properties.
       - name: Restore missing Gradle wrapper files
         shell: bash
         run: |
@@ -117,7 +117,7 @@ jobs:
           install -m 0644 "$seed/seed/android/gradle/wrapper/gradle-wrapper.jar" android/gradle/wrapper/gradle-wrapper.jar
           test -x android/gradlew
           test -s android/gradle/wrapper/gradle-wrapper.jar
-          grep -F 'gradle-8.14-all.zip' android/gradle/wrapper/gradle-wrapper.properties
+          grep -F 'gradle-9.3.1-bin.zip' android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Build Android ARM64 debug APK
         shell: bash
@@ -158,6 +158,10 @@ jobs:
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/preview-info"
           version=${version/%-beta/B}
           grep -F "package: name='org.mewx.wenku8_flutter.source_preview' versionCode='$PREVIEW_CODE' versionName='$version'" "$RUNNER_TEMP/preview-info"
+          grep -F "compileSdkVersion='37'" "$RUNNER_TEMP/preview-info"
+          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/preview-info"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/preview-info"
+          grep -Fx "targetSdkVersion:'37'" "$RUNNER_TEMP/preview-info"
           grep -F 'application-debuggable' "$RUNNER_TEMP/preview-info"
           "$tools/apksigner" verify "$apk"
           mv "$apk" preview-input.bin

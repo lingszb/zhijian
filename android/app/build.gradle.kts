@@ -2,8 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    // The Flutter Gradle Plugin must be applied after the Android application plugin.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -12,12 +11,13 @@ val releaseKeys = Properties().apply {
     if (releaseKeyFile.isFile) releaseKeyFile.inputStream().use { load(it) }
 }
 val readerPreview = providers.gradleProperty("wenkuReaderPreview").orNull == "true"
-val forkDistribution = providers.gradleProperty("wenkuForkDistribution").orNull == "true"
-val unsignedRelease = providers.gradleProperty("wenkuUnsignedRelease").orNull == "true"
+val unsignedDistribution = providers.environmentVariable("WENKU_UNSIGNED_DISTRIBUTION").orNull == "true"
+val forkDistribution = unsignedDistribution || providers.gradleProperty("wenkuForkDistribution").orNull == "true"
+val unsignedRelease = unsignedDistribution || providers.gradleProperty("wenkuUnsignedRelease").orNull == "true"
 
 android {
     namespace = "org.mewx.wenku8_flutter"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -26,16 +26,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     defaultConfig {
         // Public source previews must not replace an installed distribution.
         applicationId = if (forkDistribution) "io.github.lingszb.wenku8.localreader"
             else "org.mewx.wenku8_flutter.source_preview"
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        minSdk = 24
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName.replace(Regex("-beta$"), "B")
         manifestPlaceholders["wenkuAppLabel"] = "纸间"

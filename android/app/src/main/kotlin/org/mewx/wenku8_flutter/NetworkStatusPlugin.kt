@@ -1,17 +1,28 @@
 package org.mewx.wenku8_flutter
 
+import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
 
-/** A single default-network observer per engine. No HTTP polling or Wi-Fi-only assumptions. */
-class NetworkStatusPlugin : FlutterPlugin, EventChannel.StreamHandler {
+/** A single default-network observer per engine plus API 37 local-network permission checks. */
+class NetworkStatusPlugin :
+    FlutterPlugin,
+    EventChannel.StreamHandler,
+    ActivityAware,
+    PluginRegistry.RequestPermissionsResultListener {
     private val main = Handler(Looper.getMainLooper())
+    private var appContext: Context? = null
     private var manager: ConnectivityManager? = null
     private var events: EventChannel? = null
     private var methods: MethodChannel? = null
@@ -21,18 +32,95 @@ class NetworkStatusPlugin : FlutterPlugin, EventChannel.StreamHandler {
     private var capabilities: NetworkCapabilities? = null
     private var blocked = false
     private var last: String? = null
+    private var activityBinding: ActivityPluginBinding? = null
+    private var pendingLocalNetwork: MethodChannel.Result? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        appContext = binding.applicationContext
         manager = binding.applicationContext.getSystemService(ConnectivityManager::class.java)
         events = EventChannel(binding.binaryMessenger, "org.mewx.wenku8/network_events").also {
             it.setStreamHandler(this)
         }
         methods = MethodChannel(binding.binaryMessenger, "org.mewx.wenku8/network_status").also {
             it.setMethodCallHandler { call, result ->
-                if (call.method == "current") result.success(snapshot()) else result.notImplemented()
+                when (call.method) {
+                    "current" -> result.success(snapshot())
+                    "checkLocalNetwork" -> result.success(localNetworkStatus())
+                    "requestLocalNetwork" -> requestLocalNetwork(result)
+                    else -> result.notImplemented()
+                }
             }
         }
     }
+
+    private fun localNetworkStatus(): String {
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_API) return "not_required"
+        val context = appContext ?: return "unavailable"
+        return if (context.checkSelfPermission(LOCAL_NETWORK_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            "granted"
+        } else {
+            "denied"
+        }
+    }
+
+    private fun requestLocalNetwork(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_API) {
+            result.success("not_required")
+            return
+        }
+        if (localNetworkStatus() == "granted") {
+            result.success("granted")
+            return
+        }
+        if (pendingLocalNetwork != null) {
+            result.error("busy", "本地网络权限请求正在进行", null)
+            return
+        }
+        val activity = activityBinding?.activity
+        if (activity == null) {
+            result.error("NO_ACTIVITY", "请在应用页面授予本地网络权限", null)
+            return
+        }
+        pendingLocalNetwork = result
+        try {
+            activity.requestPermissions(arrayOf(LOCAL_NETWORK_PERMISSION), LOCAL_NETWORK_REQUEST_CODE)
+        } catch (_: Exception) {
+            pendingLocalNetwork = null
+            result.error("permission", "无法发起本地网络权限请求", null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ): Boolean {
+        if (requestCode != LOCAL_NETWORK_REQUEST_CODE) return false
+        val pending = pendingLocalNetwork ?: return false
+        pendingLocalNetwork = null
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        pending.success(if (granted) "granted" else "denied")
+        return true
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(this)
+    }
+
+    private fun detachActivity() {
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
+        pendingLocalNetwork?.let { pending ->
+            pendingLocalNetwork = null
+            pending.error("NO_ACTIVITY", "本地网络权限请求已中断", null)
+        }
+    }
+
+    override fun onDetachedFromActivity() = detachActivity()
+    override fun onDetachedFromActivityForConfigChanges() = detachActivity()
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
+        onAttachedToActivity(binding)
 
     private fun classify(caps: NetworkCapabilities?, blocked: Boolean = false): String =
         NetworkStatePolicy.classify(
@@ -101,8 +189,15 @@ class NetworkStatusPlugin : FlutterPlugin, EventChannel.StreamHandler {
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        detachActivity()
         stop()
         events?.setStreamHandler(null); methods?.setMethodCallHandler(null)
-        events = null; methods = null; manager = null
+        events = null; methods = null; manager = null; appContext = null
+    }
+
+    private companion object {
+        const val LOCAL_NETWORK_API = 37
+        const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val LOCAL_NETWORK_REQUEST_CODE = 3701
     }
 }

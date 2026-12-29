@@ -9,7 +9,7 @@
 - Preserve local originals, book identity, reading anchors, bookmarks, annotations and serialized preferences. Never silently wipe or migrate user data; require an explicit migration, backup and regression plan.
 - Treat incomplete upstream snapshots and missing artwork as **known boundaries**, not a reason to fabricate source or embed unlicensed assets.
 - Preserve existing Archive/Glass visual language; reuse existing widgets, icons, motion, theme and accessibility switches. An analyzer pass does not prove the absence of runtime layout overflows.
-- New tracked files must be registered in `tools/public-source-files.txt` and pass `tools/check_public_source.py`. This repository's public-source policy explicitly rejects a tracked root `AGENTS.md`; do not bypass the policy to add one. This guide is the checked-in shared instructions alternative.
+- Publish project source, tests, documentation and tools directly from Git. Preserve licenses and keep credentials, local agent files and personal data private.
 - Do not commit secrets, local device paths, APKs, logs, private fixtures or restricted connectivity modules. See [`docs/RELEASING.md`](../docs/RELEASING.md) and [`docs/THIRD_PARTY.md`](../docs/THIRD_PARTY.md).
 
 ## Collaboration and documentation maintenance

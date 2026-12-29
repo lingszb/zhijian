@@ -117,6 +117,132 @@ Future<Uint8List> loadComicThumbnailBytes({
   return loadFromCache(url);
 }
 
+/// Small bounded task queue shared by the thumbnail strip and the overview
+/// grid, with test-observable in-flight counters. Each of [maxConcurrent]
+/// lanes runs one load at a time; a lane waiting for [visibleDecode] or its
+/// own task does not start anything else. Loads are started only after the
+/// pending visible-page decode clears, so the visible page keeps priority.
+class ComicThumbnailQueue {
+  ComicThumbnailQueue({
+    required this.maxConcurrent,
+    this.visibleDecode,
+    this.shouldRun,
+    this.visibleDecodeTimeout = const Duration(seconds: 12),
+  }) : assert(maxConcurrent > 0) {
+    _lanes = List<Future<void>>.generate(
+      maxConcurrent,
+      (_) => Future<void>.value(),
+    );
+  }
+
+  /// Maximum number of thumbnail loads allowed to run at once.
+  final int maxConcurrent;
+
+  /// Pending visible-page decode, if any. Re-read after each await so a newer
+  /// visible decode also takes priority.
+  final Future<void>? Function()? visibleDecode;
+
+  /// Final check run inside the lane before starting a load (for example
+  /// whether the overview is still open).
+  final bool Function()? shouldRun;
+
+  /// A stuck visible-page decode must not pin thumbnail lanes forever.
+  final Duration visibleDecodeTimeout;
+
+  late final List<Future<void>> _lanes;
+  final _visibleDecodeCancels = <void Function()>[];
+  int _nextLane = 0;
+  int _inFlight = 0;
+  int _peakInFlight = 0;
+  int _started = 0;
+
+  /// Loads currently executing (excluding tasks still queued or waiting for
+  /// the visible page).
+  @visibleForTesting
+  int get inFlight => _inFlight;
+
+  /// Highest [inFlight] value reached so far.
+  @visibleForTesting
+  int get peakInFlight => _peakInFlight;
+
+  /// Loads that have started so far.
+  @visibleForTesting
+  int get started => _started;
+
+  /// Cancels outstanding visible-decode waits so a disposed reader does not
+  /// leave timeout timers behind.
+  void cancel() {
+    final cancels = List<void Function()>.of(_visibleDecodeCancels);
+    _visibleDecodeCancels.clear();
+    for (final cancel in cancels) {
+      cancel();
+    }
+  }
+
+  Future<void> _awaitVisibleDecode(Future<void> pending) {
+    final completer = Completer<void>();
+    late final Timer timer;
+    late final void Function() cancel;
+    void finish() {
+      timer.cancel();
+      _visibleDecodeCancels.remove(cancel);
+    }
+
+    cancel = () {
+      finish();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('visible decode timed out', visibleDecodeTimeout),
+        );
+      }
+    };
+    timer = Timer(visibleDecodeTimeout, cancel);
+    _visibleDecodeCancels.add(cancel);
+    pending.then(
+      (_) {
+        finish();
+        if (!completer.isCompleted) completer.complete();
+      },
+      onError: (Object error, StackTrace stack) {
+        finish();
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+    );
+    return completer.future;
+  }
+
+  /// Queues [load] on the next lane. Tasks run in scheduling order per lane.
+  void schedule(Future<void> Function() load) {
+    final lane = _nextLane++ % _lanes.length;
+    _lanes[lane] = _lanes[lane]
+        .then((_) async {
+          while (true) {
+            final pending = visibleDecode?.call();
+            if (pending == null) break;
+            try {
+              await _awaitVisibleDecode(pending);
+            } on TimeoutException {
+              return;
+            }
+            // A completed decode that is still referenced must not spin the lane.
+            if (identical(visibleDecode?.call(), pending)) break;
+          }
+          if (shouldRun != null && !shouldRun!()) return;
+          _started++;
+          _inFlight++;
+          if (_inFlight > _peakInFlight) _peakInFlight = _inFlight;
+          try {
+            await load();
+          } finally {
+            _inFlight--;
+          }
+        })
+        .catchError((Object _) {
+          // A failed task must not poison its lane for later thumbnails.
+        });
+  }
+}
+
 /// Compact thumbnail image that reuses the reader's byte loader. Decoding is
 /// bounded by [cacheWidth] and failures collapse to a small placeholder.
 class ComicThumbnailImage extends StatefulWidget {

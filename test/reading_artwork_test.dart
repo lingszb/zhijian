@@ -99,7 +99,7 @@ void main() {
         frame.image.dispose();
         codec.dispose();
       }
-      expect(designs.length, 5);
+      expect(designs.length, 6);
     },
   );
 

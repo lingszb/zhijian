@@ -173,7 +173,8 @@ void main() {
   test('supplements need a matching main title and unambiguous authors', () {
     final store = SupplementBooks();
     addTearDown(store.dispose);
-    List<int> ids(List<int> values) => values.map((v) => 0x60000000 + v).toList();
+    List<int> ids(List<int> values) =>
+        values.map((v) => 0x60000000 + v).toList();
     final groups = suggestSupplementGroups(store, ids([1, 2, 4, 5, 7, 8, 9]));
     expect(groups, hasLength(2));
     expect(groups.first.volumes.map((v) => v.bookId), ids([2, 1, 4, 5]));
@@ -183,11 +184,15 @@ void main() {
     expect(suggestSupplementGroups(store, ids([1, 7])), isEmpty);
   });
 
-  testWidgets('batch classification uses the shared create and select flow', (tester) async {
+  testWidgets('batch classification uses the shared create and select flow', (
+    tester,
+  ) async {
     final ids = {BatchBooks.first.id, BatchBooks.second.id};
-    await tester.pumpWidget(MaterialApp(
-      home: LocalBookBatchPage(books: books, library: library, selected: ids),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LocalBookBatchPage(books: books, library: library, selected: ids),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('批量分类'));
     await tester.pumpAndSettle();
@@ -211,30 +216,93 @@ void main() {
     expect(org.groupOf(BatchBooks.third.id), isNot(group));
   });
 
-  testWidgets('single book title matches stay scoped and require confirmation', (tester) async {
+  testWidgets(
+    'single book title matches stay scoped and require confirmation',
+    (tester) async {
+      final store = SupplementBooks();
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LocalSeriesEditor(
+            book: store.books.last,
+            books: store,
+            library: library,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('series-title-match'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('独立故事 ·'), findsOneWidget);
+      expect(find.textContaining('星空旅人'), findsNothing);
+      await tester.tap(find.textContaining('独立故事 ·'));
+      await tester.pumpAndSettle();
+      expect(store.series, isEmpty);
+    },
+  );
+
+  testWidgets('volume drag reorders using the post-removal target index', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final store = SupplementBooks();
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(home: LocalSeriesEditor(
-      book: store.books.last, books: store, library: library,
-    )));
+    final ids = [
+      BatchBooks.first.id,
+      BatchBooks.second.id,
+      0x60000004,
+      0x60000005,
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LocalSeriesEditor(
+          book: store.book(ids.first)!,
+          books: store,
+          library: library,
+          initialIds: ids,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('series-title-match'));
-    await tester.ensureVisible(button);
-    await tester.tap(button);
+    final handle = find.byKey(ValueKey('series-reorder-${ids.first}'));
+    await tester.ensureVisible(handle);
     await tester.pumpAndSettle();
-    expect(find.textContaining('独立故事 ·'), findsOneWidget);
-    expect(find.textContaining('星空旅人'), findsNothing);
-    await tester.tap(find.textContaining('独立故事 ·'));
+    final last = find.byKey(ValueKey('series-volume-${ids.last}'));
+    final firstRow = find.byKey(ValueKey('series-volume-${ids.first}'));
+    final start = tester.getCenter(handle);
+    final grab = start.dy - tester.getTopLeft(firstRow).dy;
+    final target = Offset(start.dx, tester.getBottomLeft(last).dy + grab + 12);
+    final gesture = await tester.startGesture(start);
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+    await gesture.moveTo(target);
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
     await tester.pumpAndSettle();
-    expect(store.series, isEmpty);
+    double top(int id) =>
+        tester.getTopLeft(find.byKey(ValueKey('series-volume-$id'))).dy;
+    expect(top(ids[1]), lessThan(top(ids[2])));
+    expect(top(ids[2]), lessThan(top(ids[3])));
+    expect(top(ids[3]), lessThan(top(ids[0])));
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('regex review is opt-in and leaves originals untouched', (tester) async {
+  testWidgets('regex review is opt-in and leaves originals untouched', (
+    tester,
+  ) async {
     final store = SupplementBooks();
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: LocalBookBatchPage(books: store, library: library),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LocalBookBatchPage(books: store, library: library),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('推荐合并'));
     await tester.pumpAndSettle();

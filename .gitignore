@@ -98,63 +98,15 @@ fabric.properties
 # Local QA captures, personal device logs and internal development notes
 .DS_Store
 /.local-notes/
-/assets/icon-playground/
 /flutter_screenshots/
-/sites/
-/FLUTTER_MIGRATION.md
-/LISTENING.md
 **/__pycache__/
 *.pyc
 
 # Machine paths and signing credentials
-# Online implementation files and binaries are outside the public project.
-/android/app/src/main/jniLibs/**/libcpp.so
-/android/app/src/main/java/org/mewx/wenku8/api/
-/tools/content-gateway/
 key.properties
 *.keystore
 *.jks
 
-# Keep standalone diagnostics locally, outside the public app sources
-/lib/performance_page.dart
-/lib/ui_performance.dart
-/lib/expansion_probe.dart
-/lib/render_budget_probe.dart
-/integration_test/performance_capture_test.dart
-/test/ui_frame_capture_test.dart
-/tools/*
-!/tools/export_public_source.py
-!/tools/test_public_source_export.py
-!/tools/generate_app_icons.dart
-!/tools/icon_studio.dart
-!/tools/export_icon_studio.dart
-!/tools/prepare_release.py
-!/tools/sign_distribution.py
-!/tools/sign_fork_release.py
-!/tools/setup_preview_signing.ps1
-!/tools/test_prepare_release.py
-!/tools/check_public_source.py
-!/tools/test_public_source_policy.py
-!/tools/public-source-files.txt
-!/tools/create_update_fixtures.py
-
-# Tests and device acceptance material remain in the private development tree.
-/test/*
-!/test/book_search_test.dart
-!/test/custom_speech_test.dart
-!/test/app_search_field_test.dart
-!/test/reading_artwork_test.dart
-!/test/fork_release_update_test.dart
-!/test/local_scan_test.dart
-!/test/local_book_metadata_test.dart
-!/test/epub_parsing_test.dart
-!/test/shelf_category_picker_test.dart
-/integration_test/
-/test_driver/
-/android/app/src/test/
-/android/app/src/androidTest/
-/third_party/libmobi/tests/
-/third_party/juniversalchardet-2.0.4/src/test/
 *.hap
 *.hsp
 *.har
@@ -169,18 +121,14 @@ key.properties
 # Local agent collaboration documents stay out of the tracked public tree.
 /AGENTS.md
 /CLAUDE.md
-!/test/local_book_batch_test.dart
 
-!/test/book_display_test.dart
-!/test/startup_reader_test.dart
-!/test/book_categories_test.dart
-!/test/reader_return_point_test.dart
-
-!/test/bookshelf_migration_test.dart
-!/test/shelf_trace_test.dart
-!/test/reading_report_test.dart
-!/test/comic_detection_test.dart
-!/test/comic_enhancements_test.dart
-!/test/comic_reader_test.dart
-!/test/comic_ui_test.dart
-!/test/comic_navigation_test.dart
+*.key
+*.pem
+*.p12
+*.aab
+*.log
+.env*
+.dev.vars*
+node_modules/
+.wrangler/
+/android/.kotlin/

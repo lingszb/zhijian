@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_interactions.dart';
@@ -969,6 +970,7 @@ class _LocalLibraryPageState extends State<LocalLibraryPage>
     _organization?.removeListener(_invalidateBooks);
     _comicProfiles?.removeListener(_invalidateBooks);
     _comicProfiles?.dispose();
+    ReaderIllustrationCache.shared.cancelPrefetchTimeouts();
     if (widget.cloudSettings == null) _cloudSources.dispose();
     _search.dispose();
     _gridViewport.dispose();
@@ -1227,10 +1229,12 @@ class _LocalLibraryPageState extends State<LocalLibraryPage>
                         widget.showcase ? 'showcase-library' : 'local-library',
                       ),
                       clipBehavior: LibraryReflowScope.clipOf(context),
-                      cacheExtent: BookCollectionLayout.cacheExtentFor(
-                        MediaQuery.sizeOf(context).width - 48,
-                        base: 250,
-                        grid: grid,
+                      scrollCacheExtent: ScrollCacheExtent.pixels(
+                        BookCollectionLayout.cacheExtentFor(
+                          MediaQuery.sizeOf(context).width - 48,
+                          base: 250,
+                          grid: grid,
+                        ),
                       ),
                       slivers: [
                         SliverPadding(

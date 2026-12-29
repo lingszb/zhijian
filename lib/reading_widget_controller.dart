@@ -96,14 +96,15 @@ ReadingWidgetSnapshot readingWidgetSnapshot(
 
 abstract final class ReadingWidgetBridge {
   static const channel = MethodChannel('org.mewx.wenku8/reading_widgets');
-  static bool get supported =>
-      LocalPlatform.android;
+  static bool get supported => LocalPlatform.android;
 
   static Future<void> start(ValueChanged<String> onOpen) async {
     if (!supported) return;
     channel.setMethodCallHandler((call) async {
       if (call.method == 'openReadingSurface') {
-        final destination = call.arguments as String?;
+        final destination = call.arguments is String
+            ? call.arguments as String
+            : null;
         if (destination == 'statistics' ||
             destination == 'moments' ||
             destination == 'continue' ||

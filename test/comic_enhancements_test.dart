@@ -87,6 +87,28 @@ void main() {
       expect(width * width * 4, lessThanOrEqualTo(8 * 1024 * 1024));
     },
   );
+  test(
+    'fallback decode width uses display width, respects area cap, and rejects invalid input',
+    () {
+      expect(comicFallbackDecodeWidth(0), isNull);
+      expect(comicFallbackDecodeWidth(-100), isNull);
+      expect(comicFallbackDecodeWidth(double.nan), isNull);
+      expect(comicFallbackDecodeWidth(double.infinity), isNull);
+      expect(comicFallbackDecodeWidth(390, detail: false), 390);
+      expect(comicFallbackDecodeWidth(390, detail: true), 780);
+      expect(comicFallbackDecodeWidth(800, fraction: .5, detail: false), 1600);
+      expect(comicFallbackDecodeWidth(390, fraction: 0, detail: false), 390);
+      final capped = comicFallbackDecodeWidth(
+        2000,
+        fraction: .5,
+        detail: true,
+      )!;
+      // Assuming a 1:1 aspect ratio, 8M pixels == 32 MiB RGBA.
+      expect(capped * capped, lessThanOrEqualTo(8 * 1024 * 1024));
+      expect(capped * capped * 4, lessThanOrEqualTo(32 * 1024 * 1024));
+      expect(capped, 2896);
+    },
+  );
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ComicReaderPreferences enhancements', () {
@@ -638,6 +660,71 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(width(), 780);
         expect(reads, 1);
+      },
+    );
+
+    testWidgets(
+      'unknown header size uses bounded fallback width without upscaling',
+      (tester) async {
+        // Unparseable header bytes force sizeHint to stay null.
+        final brokenBytes = Uint8List.fromList([0xde, 0xad, 0xbe, 0xef]);
+        await pumpView(
+          tester,
+          pages: sequence(1),
+          loader: (_) async => brokenBytes,
+          size: const Size(420, 844),
+        );
+        final image = find.byKey(ValueKey('comic-image-${_localUrl(0)}'));
+        expect(image, findsOneWidget);
+        final provider = tester.widget<Image>(image).image;
+        expect(provider, isA<ResizeImage>());
+        final resized = provider as ResizeImage;
+        expect(resized.width, 420);
+        expect(resized.policy, ResizeImagePolicy.fit);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'unknown header size uses frame constraint width when narrower than screen',
+      (tester) async {
+        final brokenBytes = Uint8List.fromList([0x01, 0x02, 0x03, 0x04]);
+        tester.view.physicalSize = const Size(800, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 300,
+                height: 600,
+                child: ComicReaderView(
+                  title: '窄框兜底测试',
+                  pages: sequence(1),
+                  initialIndex: 0,
+                  preferences: const ComicReaderPreferences(),
+                  onPreferencesChanged: (_) {},
+                  onPageChanged: (_) {},
+                  onExit: () {},
+                  loader: (_) async => brokenBytes,
+                  cache: ReaderIllustrationCache(),
+                  prefetchRadius: 0,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final image = find.byKey(ValueKey('comic-image-${_localUrl(0)}'));
+        expect(image, findsOneWidget);
+        final provider = tester.widget<Image>(image).image;
+        expect(provider, isA<ResizeImage>());
+        final resized = provider as ResizeImage;
+        expect(resized.width, 300);
+        expect(resized.policy, ResizeImagePolicy.fit);
+        expect(tester.takeException(), isNull);
       },
     );
 

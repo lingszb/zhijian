@@ -8,16 +8,16 @@
 
 | 必过检查 | 内容 |
 | --- | --- |
-| Public source policy | 精确提交的源码清单与敏感内容检查 |
+| Public source policy | 精确提交的敏感内容检查 |
 | Static analysis | `flutter analyze lib test --no-pub --no-fatal-infos` |
 | Flutter tests | `flutter test --no-pub`，包含检索单元回归、搜索框输入/提交/清空 Widget 测试和 fork 更新资产回归 |
 | Android ARM64 debug build | 前两项成功后构建 Debug APK、校验包名、版本和 Debug 属性，独立签名后提供安装包与校验值 |
 
-测试只覆盖当前已有的回归场景，不代表设备 E2E、性能或全部阅读行为已经自动化。新增公开测试需更新 `.gitignore` 的明确允许项与 `tools/public-source-files.txt`；清单登记的 `test/**/*_test.dart` 仍接受敏感内容检查。
+项目源码、测试、工具与文档随 Git 提交直接公开。推送前和 CI 检查凭据及私人文件。第三方资源保留原许可。
 
 `pubspec.yaml`、`lib/updates/app_updates.dart` 的版本常量和 `CHANGELOG.md` 的版本章节必须同步修改；当前四项门禁不校验三者一致，普通 PR 只改其中一处仍可能通过，合并前需人工确认。
 
-构建使用 Ubuntu 24.04、JDK 17、Flutter 3.47.9、Android API 36、Build Tools 36、CMake 3.22.1。Gradle 8.14 华为镜像保留 SHA256 校验。本地其他 Maven 镜像不自动继承到 GitHub Runner。
+构建使用 Ubuntu 24.04、JDK 17、Flutter 3.47.9、Android API 37.0、Build Tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1。AGP 9.1.1 配合 Gradle 9.3.1 官方分发及 SHA-256 校验。预览与发行流程均检查 minSdk 24、targetSdk 37。本地其他 Maven 镜像不自动继承到 GitHub Runner。
 
 公开源码快照仍缺少三个受版本管理的 Wrapper 文件，CI 从固定 Flutter 模板恢复，不覆盖现有 Android 配置。本地新机器需同等准备 Wrapper。
 
@@ -49,7 +49,7 @@ Windows 上可用 `Get-FileHash -Algorithm SHA256` 核对 APK 文件，用 Andro
 3. 独立签名 job 从 `android-release` 环境获取证书，签名并验证包名、版本号、非 Debug 属性、ABI 和固定证书 SHA256。
 4. 发布签名 APK、`SHA256SUMS.txt`、公开证书指纹和 CHANGELOG 版本说明到当前 fork 的 GitHub Releases。已存在的 Release 不覆盖，失败重跑前应先查明原因。
 
-发行包名：`io.github.lingszb.wenku8.localreader`，名称“纸间”。通过 Gradle 的 `wenkuForkDistribution` 属性隔离发行身份，不改变现有 Debug 预览包；签名独立于上游与 Debug。原生 MethodChannel、书籍数据和备份格式不改。发行包与预览包独立安装，迁移书库请使用应用备份/导入，不要卸载旧包清空数据。
+发行包名：`io.github.lingszb.wenku8.localreader`，名称“纸间”。构建步骤仅在当前进程设置 `WENKU_UNSIGNED_DISTRIBUTION=true`，同时启用发行包名和未签名输出。上传前核验包名、SDK、ABI 和签名状态。保留 Gradle 的 `wenkuForkDistribution` 与 `wenkuUnsignedRelease` 属性供既有调用使用，不改变现有 Debug 预览包；签名独立于上游与 Debug。原生 MethodChannel、书籍数据和备份格式不改。发行包与预览包独立安装，迁移书库请使用应用备份/导入，不要卸载旧包清空数据。
 
 更新来源固定为 fork 自身的 GitHub Releases `lingszb/zhijian`，不依赖上游仓库或任何镜像。APK 命名沿用更新器契约 `wenku8-<version>-arm64-v8a.apk`，校验文件另行记录构建身份。当前只交付 ARM64 APK，其他 ABI 不宣称已支持。
 

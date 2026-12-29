@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import 'app_ui.dart';
 import 'app_interactions.dart';
+import 'comic_image_enhancements.dart';
 import 'local_platform.dart';
 import 'local_book_media.dart';
 import 'local_epub_media.dart' show localEpubImageHeaderDimensions;
@@ -44,13 +45,48 @@ class ReaderIllustrationCache {
   ReaderIllustrationCache({
     this.offlineReader,
     this.maxBytes = 32 * 1024 * 1024,
-  });
+    this.maxPrefetchDecodes = 1,
+    this.prefetchDecodeTimeout = const Duration(seconds: 12),
+  }) : assert(maxPrefetchDecodes > 0);
   static final shared = ReaderIllustrationCache();
 
   /// The application binds its explicit book cache once at startup. Viewing
   /// cache eviction never deletes these durable, book-owned illustrations.
   Future<Uint8List?> Function(String url)? offlineReader;
   final int maxBytes;
+
+  /// Upper bound of speculative prefetch pixel decodes in flight at once.
+  /// Generations share the budget; a finished stale decode wakes the current
+  /// generation instead of letting it overlap unboundedly.
+  final int maxPrefetchDecodes;
+
+  /// Speculative decode and slot-wait bound. A stuck decode keeps its slot
+  /// until it actually finishes, so the in-flight cap is not released early.
+  final Duration prefetchDecodeTimeout;
+  final _prefetchDecodeWaiters = <Completer<void>>[];
+  final _prefetchTimeoutCancels = <void Function()>[];
+  int _activePrefetchDecodes = 0;
+  int _peakPrefetchDecodes = 0;
+  int _prefetchDecodeStarts = 0;
+  int _prefetchRecordedResults = 0;
+
+  /// Test-only replacement for `precacheImage`, so tests can inspect the
+  /// resolved provider and hold speculative decodes in flight.
+  @visibleForTesting
+  Future<void> Function(ImageProvider provider, ImageErrorListener onError)?
+  precacheOverride;
+
+  @visibleForTesting
+  int get prefetchDecodeActive => _activePrefetchDecodes;
+
+  @visibleForTesting
+  int get prefetchDecodePeak => _peakPrefetchDecodes;
+
+  @visibleForTesting
+  int get prefetchDecodeStarts => _prefetchDecodeStarts;
+
+  @visibleForTesting
+  int get prefetchRecordedResults => _prefetchRecordedResults;
   final _pending = <String, _IllustrationRead>{};
   final _cache = <String, ({Uint8List bytes, _IllustrationSource source})>{};
   final _dimensions = <String, ({Size size, _IllustrationSource source})>{};
@@ -331,30 +367,58 @@ class ReaderIllustrationCache {
           return;
         }
         _rememberBytes(url, bytes, request.source, allowEviction: true);
-        final size =
-            (comicWidth == null ? null : comicSizeOf(url)) ??
-            await _size(bytes);
+        final Size? size;
+        if (comicWidth == null) {
+          size = await _size(bytes);
+        } else {
+          Size? known = comicSizeOf(url);
+          if (known == null) {
+            try {
+              known = await _size(bytes);
+            } catch (_) {
+              // Unreadable headers fall through to the bounded fallback.
+              known = null;
+            }
+          }
+          size = known;
+        }
         if (!context.mounted || !active() || !_current(url, request.source)) {
           return;
         }
-        _rememberDimensions(url, size, request.source);
+        if (size != null) _rememberDimensions(url, size, request.source);
         // Match Image.memory's exact key, including the native-size case.
-        final ImageProvider provider = comicWidth == null
-            ? _decodeProvider(
-                url,
-                bytes,
-                request.source,
-                readerIllustrationDecodeWidth(
-                  imageSize: size,
-                  available: available,
-                  devicePixelRatio: ratio,
-                ),
-              )
-            : ResizeImage.resizeIfNeeded(
-                comicWidth(size),
-                null,
-                MemoryImage(bytes),
-              );
+        final ImageProvider provider;
+        if (comicWidth == null) {
+          provider = _decodeProvider(
+            url,
+            bytes,
+            request.source,
+            readerIllustrationDecodeWidth(
+              imageSize: size!,
+              available: available,
+              devicePixelRatio: ratio,
+            ),
+          );
+        } else if (size == null) {
+          // Unknown or invalid header dimensions use the display path's
+          // bounded physical-width fallback instead of full-size pixels.
+          final fallback = comicFallbackDecodeWidth(
+            available.width * ratio,
+            detail: false,
+          );
+          if (fallback == null) continue;
+          provider = ResizeImage(
+            MemoryImage(bytes),
+            width: fallback,
+            policy: ResizeImagePolicy.fit,
+          );
+        } else {
+          provider = ResizeImage.resizeIfNeeded(
+            comicWidth(size),
+            null,
+            MemoryImage(bytes),
+          );
+        }
         final key = await provider.obtainKey(ImageConfiguration.empty);
         if (!context.mounted || !active() || !_current(url, request.source)) {
           return;
@@ -362,22 +426,124 @@ class ReaderIllustrationCache {
         if (PaintingBinding.instance.imageCache.statusForKey(key).keepAlive) {
           continue;
         }
+        bool isCurrent() =>
+            context.mounted && active() && _current(url, request.source);
+        if (!await _waitForPrefetchDecode(isCurrent)) return;
         var failed = false;
-        await precacheImage(
-          provider,
-          context,
-          onError: (error, stack) => failed = true,
-        );
-        if (!failed &&
-            provider is ResizeImage &&
-            context.mounted &&
-            active() &&
-            _current(url, request.source)) {
-          _decoded(url, bytes, request.source, provider);
+        var released = false;
+        var holdSlot = false;
+        void releaseOnce() {
+          if (released) return;
+          released = true;
+          _releasePrefetchDecode();
+        }
+
+        try {
+          if (!context.mounted) return;
+          final override = precacheOverride;
+          void onError(Object error, StackTrace? stack) => failed = true;
+          final decode = override != null
+              ? override(provider, onError)
+              : precacheImage(provider, context, onError: onError);
+          try {
+            await _prefetchTimeout(decode);
+          } on TimeoutException {
+            failed = true;
+            holdSlot = true;
+            unawaited(decode.then<void>((_) {}, onError: (Object _) {}));
+            unawaited(decode.whenComplete(releaseOnce));
+            return;
+          }
+        } finally {
+          if (!holdSlot) releaseOnce();
+        }
+        if (!failed && provider is ResizeImage && isCurrent()) {
+          _prefetchRecordedResults++;
+          _decoded(url, bytes, request.source, provider, current: isCurrent);
         }
       } catch (_) {
         // Speculation must not replace the visible image's error/retry path.
       }
+    }
+  }
+
+  Future<bool> _waitForPrefetchDecode(bool Function() active) async {
+    while (true) {
+      if (!active()) return false;
+      if (_activePrefetchDecodes < maxPrefetchDecodes) {
+        _activePrefetchDecodes++;
+        _prefetchDecodeStarts++;
+        if (_activePrefetchDecodes > _peakPrefetchDecodes) {
+          _peakPrefetchDecodes = _activePrefetchDecodes;
+        }
+        return true;
+      }
+      final waiter = Completer<void>();
+      _prefetchDecodeWaiters.add(waiter);
+      try {
+        await _prefetchTimeout(waiter.future);
+      } on TimeoutException {
+        _prefetchDecodeWaiters.remove(waiter);
+        return false;
+      }
+    }
+  }
+
+  Future<T> _prefetchTimeout<T>(Future<T> future) {
+    final completer = Completer<T>();
+    late final Timer timer;
+    late final void Function() cancel;
+    void finish() {
+      timer.cancel();
+      _prefetchTimeoutCancels.remove(cancel);
+    }
+
+    cancel = () {
+      finish();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('prefetch decode timed out', prefetchDecodeTimeout),
+        );
+      }
+    };
+    timer = Timer(prefetchDecodeTimeout, cancel);
+    _prefetchTimeoutCancels.add(cancel);
+    future.then(
+      (value) {
+        finish();
+        if (!completer.isCompleted) completer.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        finish();
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+    );
+    return completer.future;
+  }
+
+  void _cancelPrefetchTimeouts() {
+    final cancels = List<void Function()>.of(_prefetchTimeoutCancels);
+    _prefetchTimeoutCancels.clear();
+    for (final cancel in cancels) {
+      cancel();
+    }
+  }
+
+  /// Drops outstanding prefetch timeout timers when a reader leaves the tree.
+  void cancelPrefetchTimeouts() => _cancelPrefetchTimeouts();
+
+  void _releasePrefetchDecode() {
+    if (_activePrefetchDecodes <= 0) return;
+    _activePrefetchDecodes--;
+    _wakePrefetchDecodeWaiters();
+  }
+
+  void _wakePrefetchDecodeWaiters() {
+    if (_prefetchDecodeWaiters.isEmpty) return;
+    final waiters = List<Completer<void>>.of(_prefetchDecodeWaiters);
+    _prefetchDecodeWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) waiter.complete();
     }
   }
 
@@ -461,6 +627,8 @@ class ReaderIllustrationCache {
     _pending.clear();
     _dimensions.clear();
     _bytes = 0;
+    _cancelPrefetchTimeouts();
+    _wakePrefetchDecodeWaiters();
   }
 
   ResizeImage _decodeProvider(
@@ -493,10 +661,11 @@ class ReaderIllustrationCache {
     String url,
     Uint8List bytes,
     _IllustrationSource source,
-    ResizeImage provider,
-  ) {
+    ResizeImage provider, {
+    bool Function()? current,
+  }) {
     provider.obtainKey(ImageConfiguration.empty).then((key) {
-      if (!_current(url, source)) return;
+      if (!_current(url, source) || (current != null && !current())) return;
       var known = _decodes[bytes];
       if (!identical(known?.source, source)) {
         _decodes[bytes] = known = _IllustrationDecodes(source);

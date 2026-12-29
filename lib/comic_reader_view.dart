@@ -491,6 +491,9 @@ class ComicReaderState extends State<ComicReaderView>
     _chapterJumpGeneration++;
     _jumpGeneration++;
     _slotSyncGeneration++;
+    _stripThumbnails.cancel();
+    _gridThumbnails.cancel();
+    _cache.cancelPrefetchTimeouts();
     _previewTimer?.cancel();
     _pagesNotifier?.dispose();
     _pageKeys?.cancel();

@@ -64,6 +64,7 @@ class ReaderIllustrationCache {
   /// until it actually finishes, so the in-flight cap is not released early.
   final Duration prefetchDecodeTimeout;
   final _prefetchDecodeWaiters = <Completer<void>>[];
+  final _prefetchTimeoutCancels = <void Function()>[];
   int _activePrefetchDecodes = 0;
   int _peakPrefetchDecodes = 0;
   int _prefetchDecodeStarts = 0;
@@ -445,7 +446,7 @@ class ReaderIllustrationCache {
               ? override(provider, onError)
               : precacheImage(provider, context, onError: onError);
           try {
-            await decode.timeout(prefetchDecodeTimeout);
+            await _prefetchTimeout(decode);
           } on TimeoutException {
             failed = true;
             holdSlot = true;
@@ -480,13 +481,56 @@ class ReaderIllustrationCache {
       final waiter = Completer<void>();
       _prefetchDecodeWaiters.add(waiter);
       try {
-        await waiter.future.timeout(prefetchDecodeTimeout);
+        await _prefetchTimeout(waiter.future);
       } on TimeoutException {
         _prefetchDecodeWaiters.remove(waiter);
         return false;
       }
     }
   }
+
+  Future<T> _prefetchTimeout<T>(Future<T> future) {
+    final completer = Completer<T>();
+    late final Timer timer;
+    late final void Function() cancel;
+    void finish() {
+      timer.cancel();
+      _prefetchTimeoutCancels.remove(cancel);
+    }
+
+    cancel = () {
+      finish();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('prefetch decode timed out', prefetchDecodeTimeout),
+        );
+      }
+    };
+    timer = Timer(prefetchDecodeTimeout, cancel);
+    _prefetchTimeoutCancels.add(cancel);
+    future.then(
+      (value) {
+        finish();
+        if (!completer.isCompleted) completer.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        finish();
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+    );
+    return completer.future;
+  }
+
+  void _cancelPrefetchTimeouts() {
+    final cancels = List<void Function()>.of(_prefetchTimeoutCancels);
+    _prefetchTimeoutCancels.clear();
+    for (final cancel in cancels) {
+      cancel();
+    }
+  }
+
+  /// Drops outstanding prefetch timeout timers when a reader leaves the tree.
+  void cancelPrefetchTimeouts() => _cancelPrefetchTimeouts();
 
   void _releasePrefetchDecode() {
     if (_activePrefetchDecodes <= 0) return;
@@ -583,6 +627,7 @@ class ReaderIllustrationCache {
     _pending.clear();
     _dimensions.clear();
     _bytes = 0;
+    _cancelPrefetchTimeouts();
     _wakePrefetchDecodeWaiters();
   }
 

@@ -150,6 +150,7 @@ class ComicThumbnailQueue {
   final Duration visibleDecodeTimeout;
 
   late final List<Future<void>> _lanes;
+  final _visibleDecodeCancels = <void Function()>[];
   int _nextLane = 0;
   int _inFlight = 0;
   int _peakInFlight = 0;
@@ -168,6 +169,48 @@ class ComicThumbnailQueue {
   @visibleForTesting
   int get started => _started;
 
+  /// Cancels outstanding visible-decode waits so a disposed reader does not
+  /// leave timeout timers behind.
+  void cancel() {
+    final cancels = List<void Function()>.of(_visibleDecodeCancels);
+    _visibleDecodeCancels.clear();
+    for (final cancel in cancels) {
+      cancel();
+    }
+  }
+
+  Future<void> _awaitVisibleDecode(Future<void> pending) {
+    final completer = Completer<void>();
+    late final Timer timer;
+    late final void Function() cancel;
+    void finish() {
+      timer.cancel();
+      _visibleDecodeCancels.remove(cancel);
+    }
+
+    cancel = () {
+      finish();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('visible decode timed out', visibleDecodeTimeout),
+        );
+      }
+    };
+    timer = Timer(visibleDecodeTimeout, cancel);
+    _visibleDecodeCancels.add(cancel);
+    pending.then(
+      (_) {
+        finish();
+        if (!completer.isCompleted) completer.complete();
+      },
+      onError: (Object error, StackTrace stack) {
+        finish();
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+    );
+    return completer.future;
+  }
+
   /// Queues [load] on the next lane. Tasks run in scheduling order per lane.
   void schedule(Future<void> Function() load) {
     final lane = _nextLane++ % _lanes.length;
@@ -177,7 +220,7 @@ class ComicThumbnailQueue {
             final pending = visibleDecode?.call();
             if (pending == null) break;
             try {
-              await pending.timeout(visibleDecodeTimeout);
+              await _awaitVisibleDecode(pending);
             } on TimeoutException {
               return;
             }

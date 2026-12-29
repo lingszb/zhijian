@@ -970,6 +970,7 @@ class _LocalLibraryPageState extends State<LocalLibraryPage>
     _organization?.removeListener(_invalidateBooks);
     _comicProfiles?.removeListener(_invalidateBooks);
     _comicProfiles?.dispose();
+    ReaderIllustrationCache.shared.cancelPrefetchTimeouts();
     if (widget.cloudSettings == null) _cloudSources.dispose();
     _search.dispose();
     _gridViewport.dispose();

@@ -157,12 +157,15 @@ class ComicThumbnailQueue {
 
   /// Loads currently executing (excluding tasks still queued or waiting for
   /// the visible page).
+  @visibleForTesting
   int get inFlight => _inFlight;
 
   /// Highest [inFlight] value reached so far.
+  @visibleForTesting
   int get peakInFlight => _peakInFlight;
 
   /// Loads that have started so far.
+  @visibleForTesting
   int get started => _started;
 
   /// Queues [load] on the next lane. Tasks run in scheduling order per lane.

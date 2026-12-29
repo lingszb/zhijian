@@ -5954,30 +5954,36 @@ class _ReaderPageState extends State<ReaderPage>
           !_verifiedEligible ||
           !_readingActivity.active ||
           content == null ||
-          chapter != _chapter)
+          chapter != _chapter) {
         return;
+      }
       void record(Iterable<(int, int, int)> ranges) {
         var count = 0;
         var fresh = false;
         for (final (index, from, until) in ranges) {
-          if (index < 0 || index >= content.paragraphs.length) continue;
+          if (index < 0 || index >= content.paragraphs.length) {
+            continue;
+          }
           final text = content.paragraphs[index];
           final image =
               readerIllustrationUrl(text) != null || text.trim() == '[插图]';
           final end = image ? 1 : until.clamp(0, text.length);
           final start = image ? 0 : from.clamp(0, end);
-          if (start >= end) continue;
+          if (start >= end) {
+            continue;
+          }
           final spans = _seenRanges.putIfAbsent((chapter, index), () => []);
           var cursor = start;
           void add(int limit) {
             if (limit <= cursor) return;
             fresh = true;
-            if (!image)
+            if (!image) {
               count += text
                   .substring(cursor, limit)
                   .replaceAll(RegExp(r'\s+'), '')
                   .runes
                   .length;
+            }
           }
 
           for (final (lo, hi) in spans) {

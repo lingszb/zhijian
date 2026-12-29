@@ -45,11 +45,12 @@ class _ReadingReportPageState extends State<ReadingReportPage> {
   void initState() {
     super.initState();
     ReadingReportOptions.load().then((value) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _options = value;
           _loaded = true;
         });
+      }
     });
   }
 
@@ -157,7 +158,7 @@ class _ReadingReportPageState extends State<ReadingReportPage> {
     final period = await pickReadingPeriod(
       context,
       _range,
-      _date(_range.from ?? _now) + ' — ' + _date(_range.endAt(_now)),
+      '${_date(_range.from ?? _now)} — ${_date(_range.endAt(_now))}',
       widget.state.reduceMotion,
     );
     if (!mounted || period == null) return;

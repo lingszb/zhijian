@@ -355,7 +355,7 @@ T3 / T4 / M3 布局测试 / M2-1 / M2-2 / M4-1 代码验收后，主代理核对
 
 - `flutter analyze lib test --no-pub --no-fatal-infos`：无 issue。
 - 为 `ComicThumbnailQueue` 的 `inFlight` / `peakInFlight` / `started` 补上 `@visibleForTesting`。
-- 未做推测性的 M3 视觉重做。书架同质化、立体动效和交互演练场对照仍留待单独评审。
+- 未做推测性的 M3 视觉重做。用户随后要求本轮忽略 M3 视觉与交互，包括书架同质化、立体动效、交互演练场对照、横屏目录和折叠连续性。
 
 ### 全量回归与双架构构建
 
@@ -364,3 +364,10 @@ T3 / T4 / M3 布局测试 / M2-1 / M2-2 / M4-1 代码验收后，主代理核对
 - x64 Release：同一包名与 SDK，`x86_64`，SHA-256 `B11077720E4754E7EA1BDC05DDCF86D2B3FABA8784766AFD5A2E81CAF4492236`。ZIP 与 6 个 ELF 均通过 16 KB 对齐。来源记录：`.tmp/verification/v020/accept-m2-t5-x64-apk-provenance.txt`。
 - 两份 APK 都是本地 debug 预览签名，证书 SHA-256 `1ba576b596b19e702bd1c6ae5a2eee2fdb1c0b126d2589b22be45f708db508af`。未安装。
 - 未验证项：设备安装、升级对照、听书中断、本地网络授权、冷启动、桌面小组件、真机布局。PR / CI 需另行推送授权。
+
+### T5 文档与源码对照
+
+- 现行指南已按当前代码改写：`docs/SOURCE_BUILD.md` 不再写“本次未新增依赖”，改为记录锁文件三项插件升级与 `ACCESS_LOCAL_NETWORK` 按需请求。
+- `docs/CUSTOM_SPEECH.md`、`docs/CLOUD_IMPORT.md` 补上私网地址的本地网络权限边界。
+- `docs/FEATURE_AUDIT.md` 增补本地网络权限的实现与未验设备项。局域网续读仍标为不可用。
+- `docs/ANDROID17_MIGRATION.md` 的 T5 条目继续不勾选，因为旧数据升级回归仍待设备授权。

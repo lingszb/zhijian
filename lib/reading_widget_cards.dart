@@ -277,11 +277,10 @@ class ReadingWidgetCards extends ChangeNotifier {
           ...card.toJson(),
           'images': images,
           'localDay': widgetDate(base.localDay),
-          'hasRecent':
-              (card.design == ReadingWidgetDesign.focus ||
-                  card.design == ReadingWidgetDesign.desk) &&
-              card.showBookDetails &&
-              base.currentBook != null,
+          'hasRecent': card.design.canContinue(
+            showBookDetails: card.showBookDetails,
+            hasCurrentBook: base.currentBook != null,
+          ),
           'quotes': card.design == ReadingWidgetDesign.quote
               ? quotes(details: card.showBookDetails)
               : <Object>[],

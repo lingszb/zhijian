@@ -24,6 +24,28 @@ int? comicDecodeWidth(
   return target < size.width ? target : null;
 }
 
+/// Conservative decode width when image header dimensions are unavailable.
+///
+/// Falls back to the display [physicalWidth], applies the same ~32 MiB RGBA
+/// area cap (assuming a 1:1 aspect ratio when unknown), and never returns null
+/// for a valid positive [physicalWidth]. Pair with [ResizeImagePolicy.fit] so
+/// smaller originals are never upscaled.
+int? comicFallbackDecodeWidth(
+  double physicalWidth, {
+  double fraction = 1,
+  bool detail = true,
+}) {
+  if (physicalWidth <= 0 || !physicalWidth.isFinite) return null;
+  final safeFraction = fraction > 0 && fraction.isFinite ? fraction : 1.0;
+  final pixelLimit = math.sqrt(8 * 1024 * 1024);
+  return math.max(
+    1,
+    math
+        .min(pixelLimit, (detail ? 2 : 1) * physicalWidth / safeFraction)
+        .floor(),
+  );
+}
+
 /// Minimum aspect ratio (width / height) for a page to be treated as a
 /// two-page wide spread. Slightly wide rectangles are not split.
 const double comicWideSpreadAspectThreshold = 1.15;

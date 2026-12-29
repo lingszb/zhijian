@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
@@ -3668,9 +3669,11 @@ class InlineSearchResults extends StatelessWidget {
       key: PageStorageKey(('grouped-search-results', feed.query)),
       clipBehavior: LibraryReflowScope.clipOf(context),
       physics: const AlwaysScrollableScrollPhysics(),
-      cacheExtent: BookCollectionLayout.cacheExtentFor(
-        MediaQuery.sizeOf(context).width - 48,
-        base: 250,
+      scrollCacheExtent: ScrollCacheExtent.pixels(
+        BookCollectionLayout.cacheExtentFor(
+          MediaQuery.sizeOf(context).width - 48,
+          base: 250,
+        ),
       ),
       slivers: [
         SliverPadding(
@@ -7001,6 +7004,12 @@ class _ReaderPageState extends State<ReaderPage>
   bool _enablingFollow = false;
   int _restoreTicket = 0;
   double _layoutWidth = 0;
+  double _layoutWindowWidth = 0;
+  double _layoutColumnExtraLeft = 0;
+  double _layoutColumnExtraRight = 0;
+  double _layoutSidebarWidth = 0;
+  bool _layoutSidebarCapable = false;
+  bool _catalogueSidebarOpen = true;
   String _layoutTypeface = 'system';
   bool _typographyPreviewing = false;
   double _layoutTextScale = 1;
@@ -7179,7 +7188,11 @@ class _ReaderPageState extends State<ReaderPage>
   int _contentTapDirection(TapUpDetails details) {
     final prefs = _readerPreferences;
     if (!prefs.tapPaging) return 0;
-    final x = details.localPosition.dx / MediaQuery.sizeOf(context).width;
+    final regionWidth = _layoutWindowWidth - _layoutSidebarWidth;
+    final width = regionWidth > 0
+        ? regionWidth
+        : MediaQuery.sizeOf(context).width;
+    final x = details.localPosition.dx / width;
     final y = details.localPosition.dy / MediaQuery.sizeOf(context).height;
     final direction = prefs.tapBothSidesNext
         ? (x < .28 || x > .72 ? 1 : 0)
@@ -7454,10 +7467,10 @@ class _ReaderPageState extends State<ReaderPage>
         if (mounted) _listeningChanged();
       });
     }
-    if (!_ready || _restoring || _layoutWidth <= 0) return;
+    if (!_ready || _restoring || _layoutWindowWidth <= 0) return;
     final media = MediaQuery.of(context);
     final scale = media.textScaler.scale(_fontSize) / _fontSize;
-    if ((media.size.width - _layoutWidth).abs() >= 1 ||
+    if ((media.size.width - _layoutWindowWidth).abs() >= 1 ||
         (scale - _layoutTextScale).abs() >= .01 ||
         _layoutTypeface != _readerFontId) {
       final position = _currentPosition();
@@ -7979,9 +7992,11 @@ class _ReaderPageState extends State<ReaderPage>
         _sourceBook.chapters.isEmpty) {
       return;
     }
+    if (_layoutSidebarCapable) {
+      _setCatalogueSidebar(!_catalogueSidebarOpen);
+      return;
+    }
     _stopAutoScroll();
-    final origin =
-        _currentPosition() ?? widget.state.positionFor(widget.novel.id);
     _catalogueOpen = true;
     _followTicket++;
     _followScroll.cancel();
@@ -8012,51 +8027,67 @@ class _ReaderPageState extends State<ReaderPage>
         ),
       );
       if (!mounted) return;
-      if (action == ReaderCatalogueAction.openIllustrations) {
-        await _volumeIllustrations();
-      } else if (action == ReaderCatalogueAction.returnToReadingPoint) {
-        await _resolveReadingDetour(restore: true);
-      } else if (action is int && action != _chapter ||
-          action is BookReadingTarget) {
-        if (origin == null) {
-          showNovelFeedback(context, '当前阅读点尚未就绪，请稍后再试');
-          return;
-        }
-        try {
-          _jumpDecisionOpen = true;
-          final targetChapter = action is int
-              ? action
-              : _sourceBook.chapters.indexWhere(
-                  (c) => c.id == (action as BookReadingTarget).chapterId,
-                );
-          await widget.state.beginReadingJump(
-            _sourceBook,
-            origin,
-            targetProgress: action is BookReadingTarget
-                ? await _bookTargetProgress(
-                    _sourceBook,
-                    action,
-                    _prepareContent,
-                  )
-                : targetChapter < 0
-                ? null
-                : targetChapter / _sourceBook.chapters.length,
-          );
-          if (!mounted) return;
-          if (action is int) _go(action);
-          if (action is BookReadingTarget) _openBookTarget(action);
-        } catch (_) {
-          if (mounted) showNovelFeedback(context, '原阅读点未能保存，已取消跳转，请重试');
-        } finally {
-          _jumpDecisionOpen = false;
-        }
-      }
+      await _handleCatalogueAction(action);
     } finally {
       _catalogueOpen = false;
       _listeningTarget = null;
       _savePosition(notify: false);
       if (mounted) _listeningChanged();
     }
+  }
+
+  Future<void> _handleCatalogueAction(Object? action) async {
+    if (!mounted) return;
+    final origin =
+        _currentPosition() ?? widget.state.positionFor(widget.novel.id);
+    if (action == ReaderCatalogueAction.openIllustrations) {
+      await _volumeIllustrations();
+    } else if (action == ReaderCatalogueAction.returnToReadingPoint) {
+      await _resolveReadingDetour(restore: true);
+    } else if (action is int && action != _chapter ||
+        action is BookReadingTarget) {
+      if (origin == null) {
+        showNovelFeedback(context, '当前阅读点尚未就绪，请稍后再试');
+        return;
+      }
+      try {
+        _jumpDecisionOpen = true;
+        final targetChapter = action is int
+            ? action
+            : _sourceBook.chapters.indexWhere(
+                (c) => c.id == (action as BookReadingTarget).chapterId,
+              );
+        await widget.state.beginReadingJump(
+          _sourceBook,
+          origin,
+          targetProgress: action is BookReadingTarget
+              ? await _bookTargetProgress(_sourceBook, action, _prepareContent)
+              : targetChapter < 0
+              ? null
+              : targetChapter / _sourceBook.chapters.length,
+        );
+        if (!mounted) return;
+        if (action is int) _go(action);
+        if (action is BookReadingTarget) _openBookTarget(action);
+      } catch (_) {
+        if (mounted) showNovelFeedback(context, '原阅读点未能保存，已取消跳转，请重试');
+      } finally {
+        _jumpDecisionOpen = false;
+      }
+    }
+  }
+
+  /// Collapses or expands the wide-window catalogue. The source anchor is
+  /// captured before the column geometry changes and restored after layout.
+  void _setCatalogueSidebar(bool open) {
+    if (_catalogueSidebarOpen == open) return;
+    _cancelExitRequest();
+    _selection.clear();
+    _stopAutoScroll();
+    _clearBookmarkLanding();
+    final position = _currentPosition();
+    if (position != null) _prepareRestore(position);
+    setState(() => _catalogueSidebarOpen = open);
   }
 
   Future<({ReaderContent? content, Object? error})> _loadContent({
@@ -8813,7 +8844,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (!mounted || !_ready || _restoring) return;
     final view = View.of(context);
     final width = view.physicalSize.width / view.devicePixelRatio;
-    if ((width - _layoutWidth).abs() < 1) return;
+    if ((width - _layoutWindowWidth).abs() < 1) return;
     final position = _currentPosition();
     if (position != null) _prepareRestore(position);
   }
@@ -10602,7 +10633,6 @@ class _ReaderPageState extends State<ReaderPage>
         volumeTitle: chapter.volumeTitle,
       );
     }
-    _layoutWidth = MediaQuery.sizeOf(context).width;
     _layoutTypeface = _readerFontId;
     final appTheme = Theme.of(context);
     final appDark = appTheme.brightness == Brightness.dark;
@@ -11453,152 +11483,270 @@ class _ReaderPageState extends State<ReaderPage>
     BuildContext context,
     NovelChapter chapter,
     bool appDark,
-  ) => Scaffold(
-    // The catalogue owns the keyboard inset; keep the obscured article and
-    // its saved scroll geometry fixed while searching in the drawer.
-    resizeToAvoidBottomInset: false,
-    body: Atmosphere(
-      shareGlass: true,
-      archiveBackdrop: false,
-      child: Stack(
-        children: [
-          ReaderScreenBinding(
-            state: widget.state,
-            onPage: _pageBy,
-            readerOverlayOpen: () =>
-                _toolsOpen || _catalogueOpen || _findOpen || _noteOpen,
-          ),
-          Positioned.fill(
-            child: NativeGlassGroup(
-              enabled: false,
-              inherit: false,
-              child: ReaderArticleBoundary(
-                key: const ValueKey('reader-article-boundary'),
-                child: ColoredBox(
-                  color: Theme.of(context).colorScheme.surface,
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.pageDown): () =>
-                          _pageBy(1),
-                      const SingleActivator(LogicalKeyboardKey.space): () =>
-                          _pageBy(1),
-                      const SingleActivator(LogicalKeyboardKey.pageUp): () =>
-                          _pageBy(-1),
-                      const SingleActivator(LogicalKeyboardKey.home): () =>
-                          _seekProgress(0),
-                      const SingleActivator(LogicalKeyboardKey.end): () =>
-                          _seekProgress(1),
-                      const SingleActivator(
-                        LogicalKeyboardKey.keyF,
-                        control: true,
-                      ): _findInChapter,
-                      const SingleActivator(
-                        LogicalKeyboardKey.keyF,
-                        meta: true,
-                      ): _findInChapter,
-                    },
-                    child: Focus(
-                      autofocus: true,
-                      child: Semantics(
-                        customSemanticsActions: {
-                          const CustomSemanticsAction(label: '切换阅读控件'):
-                              _toggleChrome,
-                        },
-                        child: ReaderSelection(
-                          controller: _selection,
-                          vertical: _readerMode == ReaderMode.vertical,
-                          onBookmark: _saveQuote,
-                          onDictionary: _lookupQuote,
-                          onIllustrations: _volumeIllustrations,
-                          onSelect: () {
-                            _cancelExitRequest();
-                            _stopAutoScroll();
-                            _suspendListeningFollow();
-                          },
-                          child: ReaderTouchSurface(
-                            canRecord: () =>
-                                _activityEligible && !_selection.value,
-                            child: ReaderTapSurface(
-                              key: const ValueKey('reader-content-tap'),
-                              controller: _contentTapSurface,
-                              onTapUp: _contentTap,
-                              onPreview: _previewContentTap,
-                              child: _article(context, chapter, appDark),
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final safe = MediaQuery.viewPaddingOf(context);
+      final preferences = _readerPreferences;
+      final window = ReaderWindowLayout.resolve(
+        windowWidth: constraints.maxWidth,
+        windowHeight: constraints.maxHeight,
+        maxContentWidth: preferences.maxContentWidth,
+        paginated: preferences.mode.paginated,
+        safeLeft: safe.left,
+        safeRight: safe.right,
+        marginLeft: preferences.leftMargin,
+        marginRight: preferences.rightMargin,
+        sidebarOpen: _catalogueSidebarOpen,
+        hasChapters: _sourceBook.chapters.isNotEmpty,
+      );
+      _layoutWindowWidth = constraints.maxWidth;
+      _layoutSidebarCapable = window.sidebarCapable;
+      _layoutSidebarWidth = window.sidebarWidth;
+      final sidebarWidth = window.sidebarWidth;
+      return Scaffold(
+        // The catalogue owns the keyboard inset; keep the obscured article and
+        // its saved scroll geometry fixed while searching in the drawer.
+        resizeToAvoidBottomInset: false,
+        body: Atmosphere(
+          shareGlass: true,
+          archiveBackdrop: false,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                right: sidebarWidth,
+                bottom: 0,
+                child: Stack(
+                  children: [
+                    ReaderScreenBinding(
+                      state: widget.state,
+                      onPage: _pageBy,
+                      readerOverlayOpen: () =>
+                          _toolsOpen ||
+                          _catalogueOpen ||
+                          _findOpen ||
+                          _noteOpen,
+                    ),
+                    Positioned.fill(
+                      child: NativeGlassGroup(
+                        enabled: false,
+                        inherit: false,
+                        child: ReaderArticleBoundary(
+                          key: const ValueKey('reader-article-boundary'),
+                          child: ColoredBox(
+                            color: Theme.of(context).colorScheme.surface,
+                            child: CallbackShortcuts(
+                              bindings: {
+                                const SingleActivator(
+                                  LogicalKeyboardKey.pageDown,
+                                ): () =>
+                                    _pageBy(1),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.space,
+                                ): () =>
+                                    _pageBy(1),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.pageUp,
+                                ): () =>
+                                    _pageBy(-1),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.home,
+                                ): () =>
+                                    _seekProgress(0),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.end,
+                                ): () =>
+                                    _seekProgress(1),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.keyF,
+                                  control: true,
+                                ): _findInChapter,
+                                const SingleActivator(
+                                  LogicalKeyboardKey.keyF,
+                                  meta: true,
+                                ): _findInChapter,
+                              },
+                              child: Focus(
+                                autofocus: true,
+                                child: Semantics(
+                                  customSemanticsActions: {
+                                    const CustomSemanticsAction(
+                                      label: '切换阅读控件',
+                                    ): _toggleChrome,
+                                  },
+                                  child: ReaderSelection(
+                                    controller: _selection,
+                                    vertical:
+                                        _readerMode == ReaderMode.vertical,
+                                    onBookmark: _saveQuote,
+                                    onDictionary: _lookupQuote,
+                                    onIllustrations: _volumeIllustrations,
+                                    onSelect: () {
+                                      _cancelExitRequest();
+                                      _stopAutoScroll();
+                                      _suspendListeningFollow();
+                                    },
+                                    child: ReaderTouchSurface(
+                                      canRecord: () =>
+                                          _activityEligible &&
+                                          !_selection.value,
+                                      child: ReaderTapSurface(
+                                        key: const ValueKey(
+                                          'reader-content-tap',
+                                        ),
+                                        controller: _contentTapSurface,
+                                        onTapUp: _contentTap,
+                                        onPreview: _previewContentTap,
+                                        child: _article(
+                                          context,
+                                          chapter,
+                                          appDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                    Positioned.fill(
+                      child: ReaderChromeLayer(
+                        key: const ValueKey('reader-chrome-edge-blur'),
+                        animation: _chrome,
+                        child: ReaderEdgeBlur(
+                          animation: _chrome,
+                          topInset:
+                              _readerHeaderTop(context) -
+                              MediaQuery.viewPaddingOf(context).top,
+                          headerExtent: _readerHeaderExtent(context),
+                          compact: _hideSystemStatus,
+                          blurBottom: true,
+                        ),
+                      ),
+                    ),
+                    if (LocalPlatform.readerAppearance)
+                      for (final right in [false, true])
+                        Positioned(
+                          left: right
+                              ? null
+                              : MediaQuery.viewPaddingOf(context).left,
+                          right: right
+                              ? MediaQuery.viewPaddingOf(context).right
+                              : null,
+                          width: 20,
+                          top: MediaQuery.paddingOf(context).top + 80,
+                          bottom: MediaQuery.paddingOf(context).bottom + 116,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _selection,
+                            builder: (context, selecting, child) =>
+                                IgnorePointer(
+                                  ignoring: selecting,
+                                  child: child,
+                                ),
+                            child: ReaderBrightnessGesture(
+                              state: widget.state,
+                              right: right,
+                              onChanged: _applyReaderPreferences,
+                              onShortcut: _edgeShortcut,
+                            ),
+                          ),
+                        ),
+                    _readerScrollInformation(chapter),
+                    _readerScrollInformation(chapter, footer: true),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _readerHeader(context),
+                    ),
+                    if (_canHandoff(context))
+                      Positioned(
+                        top:
+                            _readerHeaderTop(context) +
+                            _readerHeaderExtent(context) +
+                            2,
+                        left: 0,
+                        right: 0,
+                        child: _readerHandoff(context),
+                      ),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          MediaQuery.paddingOf(context).left,
+                          0,
+                          MediaQuery.paddingOf(context).right,
+                          readerDockBottomPadding(context) - 0.0,
+                        ),
+                        child: Padding(
+                          key: const ValueKey('reader-chrome-dock'),
+                          padding: readerDockPaintPadding,
+                          child: _readerBottomControls(context),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ),
-          Positioned.fill(
-            child: ReaderChromeLayer(
-              key: const ValueKey('reader-chrome-edge-blur'),
-              animation: _chrome,
-              child: ReaderEdgeBlur(
-                animation: _chrome,
-                topInset:
-                    _readerHeaderTop(context) -
-                    MediaQuery.viewPaddingOf(context).top,
-                headerExtent: _readerHeaderExtent(context),
-                compact: _hideSystemStatus,
-                blurBottom: true,
-              ),
-            ),
-          ),
-          if (LocalPlatform.readerAppearance)
-            for (final right in [false, true])
-              Positioned(
-                left: right ? null : MediaQuery.viewPaddingOf(context).left,
-                right: right ? MediaQuery.viewPaddingOf(context).right : null,
-                width: 20,
-                top: MediaQuery.paddingOf(context).top + 80,
-                bottom: MediaQuery.paddingOf(context).bottom + 116,
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _selection,
-                  builder: (context, selecting, child) =>
-                      IgnorePointer(ignoring: selecting, child: child),
-                  child: ReaderBrightnessGesture(
-                    state: widget.state,
-                    right: right,
-                    onChanged: _applyReaderPreferences,
-                    onShortcut: _edgeShortcut,
-                  ),
+              if (sidebarWidth > 0)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: sidebarWidth,
+                  child: _readerCatalogueSidebar(context, appDark),
                 ),
-              ),
-          _readerScrollInformation(chapter),
-          _readerScrollInformation(chapter, footer: true),
-          Positioned(top: 0, left: 0, right: 0, child: _readerHeader(context)),
-          if (_canHandoff(context))
-            Positioned(
-              top: _readerHeaderTop(context) + _readerHeaderExtent(context) + 2,
-              left: 0,
-              right: 0,
-              child: _readerHandoff(context),
-            ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                MediaQuery.paddingOf(context).left,
-                0,
-                MediaQuery.paddingOf(context).right,
-                readerDockBottomPadding(context) - 0.0,
-              ),
-              child: Padding(
-                key: const ValueKey('reader-chrome-dock'),
-                padding: readerDockPaintPadding,
-                child: _readerBottomControls(context),
-              ),
-            ),
+            ],
           ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
+
+  Widget _readerCatalogueSidebar(BuildContext context, bool dark) {
+    final prefs = _readerPreferences;
+    final position =
+        _currentPosition() ?? widget.state.positionFor(widget.novel.id);
+    return DecoratedBox(
+      key: const ValueKey('reader-catalogue-sidebar'),
+      decoration: BoxDecoration(
+        color: prefs.background(dark),
+        border: Border(
+          left: BorderSide(
+            color: prefs.foreground(dark).withValues(alpha: .08),
+          ),
+        ),
+      ),
+      child: SafeArea(
+        left: false,
+        right: false,
+        child: ReaderCatalogue(
+          key: ValueKey('reader-catalogue-sidebar-${_sourceBook.id}'),
+          novel: _sourceBook,
+          reduceMotion: widget.state.reduceMotion,
+          currentChapter: _chapter,
+          position: position,
+          returnPoint: widget.state.positionFor(widget.novel.id)?.returnPoint,
+          initialReversed: prefs.catalogueReversed,
+          onOrderChanged: (reversed) => widget.state.setReaderPreferences(
+            widget.state.readerPreferences.copyWith(
+              catalogueReversed: reversed,
+            ),
+          ),
+          cache: widget.repository is OfflineNovelRepository
+              ? (widget.repository as OfflineNovelRepository).cache
+              : null,
+          fillHeight: true,
+          onClose: () => _setCatalogueSidebar(false),
+          onAction: (action) => unawaited(_handleCatalogueAction(action)),
+        ),
+      ),
+    );
+  }
 
   Widget _scrollHeading(
     int index,
@@ -11709,10 +11857,10 @@ class _ReaderPageState extends State<ReaderPage>
                     const ReaderRichParagraph()),
           font: MediaQuery.textScalerOf(context).scale(style.fontSize ?? 19),
           lineHeight: style.height ?? 1.72,
-          width:
-              MediaQuery.sizeOf(context).width -
-              prefs.leftMargin -
-              prefs.rightMargin,
+          width: math.max(
+            1,
+            _layoutWidth - prefs.leftMargin - prefs.rightMargin,
+          ),
           defaultGap: prefs.paragraphGap,
           overrideGap: prefs.paragraphGapOverride,
         ),
@@ -11849,8 +11997,8 @@ class _ReaderPageState extends State<ReaderPage>
                   ? _systemStatusExtent(context)
                   : safe.top) +
               prefs.marginTop,
-          left: safe.left,
-          right: safe.right,
+          left: safe.left + _layoutColumnExtraLeft,
+          right: safe.right + _layoutColumnExtraRight,
           // Hidden information and visible controls share this fixed viewport.
           bottom:
               safe.bottom +
@@ -12078,16 +12226,31 @@ class _ReaderPageState extends State<ReaderPage>
               _paragraphWidgets.clear();
             }
             final safe = MediaQuery.viewPaddingOf(context);
+            final geometry = ReaderWindowLayout.resolve(
+              windowWidth: _layoutWindowWidth,
+              windowHeight: MediaQuery.sizeOf(context).height,
+              maxContentWidth: prefs.maxContentWidth,
+              paginated: prefs.mode.paginated,
+              safeLeft: safe.left,
+              safeRight: safe.right,
+              marginLeft: prefs.leftMargin,
+              marginRight: prefs.rightMargin,
+              sidebarOpen: _catalogueSidebarOpen,
+              hasChapters: _sourceBook.chapters.isNotEmpty,
+            );
+            _layoutWidth = geometry.columnWidth;
+            _layoutColumnExtraLeft = geometry.extraLeft;
+            _layoutColumnExtraRight = geometry.extraRight;
             // Fixed information rows keep their home-indicator clearance in
             // both chrome states; showing controls never changes this geometry.
             final pagedBottomInset = safe.bottom;
             final pagedPadding = EdgeInsets.fromLTRB(
-              prefs.leftMargin + safe.left,
+              prefs.leftMargin + safe.left + geometry.extraLeft,
               (prefs.hideSystemStatus
                       ? _systemStatusExtent(context)
                       : safe.top) +
                   prefs.marginTop,
-              prefs.rightMargin + safe.right,
+              prefs.rightMargin + safe.right + geometry.extraRight,
               pagedBottomInset +
                   prefs.marginBottom +
                   ReaderScrollLocation.extentOf(context),
@@ -12269,6 +12432,7 @@ class _ReaderPageState extends State<ReaderPage>
                 textWeight: ReaderTextWeight.regular,
                 indent: false,
                 justify: false,
+                maxContentWidth: defaultReaderContentWidth,
               ),
               true,
             );

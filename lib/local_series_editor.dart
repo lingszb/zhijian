@@ -456,10 +456,15 @@ class _LocalSeriesEditorState extends State<LocalSeriesEditor> {
 
   Future<void> _matchTitle() async {
     final id = widget.book.id;
-    final groups = suggestSupplementGroups(widget.books, [
-      for (final book in widget.books.books)
-        if (widget.library.localBookVisible(book.id)) book.id,
-    ]).where((g) => g.targetId == id || g.volumes.any((v) => v.bookId == id)).toList();
+    final groups =
+        suggestSupplementGroups(widget.books, [
+              for (final book in widget.books.books)
+                if (widget.library.localBookVisible(book.id)) book.id,
+            ])
+            .where(
+              (g) => g.targetId == id || g.volumes.any((v) => v.bookId == id),
+            )
+            .toList();
     if (groups.isEmpty) {
       showNovelFeedback(context, '未找到疑似合并项，请检查正篇和番外的书名与作者');
       return;
@@ -475,7 +480,11 @@ class _LocalSeriesEditorState extends State<LocalSeriesEditor> {
           for (final g in groups)
             GlassTextButton(
               onPressed: () => Navigator.pop(sheet, g),
-              child: AppText(g.volumes.map((v) => widget.books.book(v.bookId)?.title ?? v.title).join(' · ')),
+              child: AppText(
+                g.volumes
+                    .map((v) => widget.books.book(v.bookId)?.title ?? v.title)
+                    .join(' · '),
+              ),
             ),
         ],
       ),
@@ -483,18 +492,25 @@ class _LocalSeriesEditorState extends State<LocalSeriesEditor> {
     if (!mounted || group == null) return;
     final target = group.targetId;
     final series = target == null ? null : widget.books.seriesFor(target);
-    if ((target != null && series == null) || group.volumes.any((v) =>
-        widget.books.book(v.bookId) == null ||
-        (widget.books.seriesFor(v.bookId)?.id != null &&
-         widget.books.seriesFor(v.bookId)?.id != target))) {
+    if ((target != null && series == null) ||
+        group.volumes.any(
+          (v) =>
+              widget.books.book(v.bookId) == null ||
+              (widget.books.seriesFor(v.bookId)?.id != null &&
+                  widget.books.seriesFor(v.bookId)?.id != target),
+        )) {
       showNovelFeedback(context, '分卷已变化，请重新匹配');
       return;
     }
     setState(() {
       _series = series;
       _title.text = group.title;
-      _order..clear()..addAll(group.volumes.map((v) => v.bookId));
-      _labels..clear()..addEntries(group.volumes.map((v) => MapEntry(v.bookId, v.title)));
+      _order
+        ..clear()
+        ..addAll(group.volumes.map((v) => v.bookId));
+      _labels
+        ..clear()
+        ..addEntries(group.volumes.map((v) => MapEntry(v.bookId, v.title)));
       _error = null;
     });
   }
@@ -591,7 +607,7 @@ class _LocalSeriesEditorState extends State<LocalSeriesEditor> {
             itemCount: _order.length,
             itemBuilder: _volume,
             onReorderStart: (_) => AppHaptics.play(context, HapticCue.action),
-            onReorder: (from, to) => _move(from, to > from ? to - 1 : to),
+            onReorderItem: _move,
           ),
         ),
         SliverPadding(

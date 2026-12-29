@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_interactions.dart';
@@ -489,7 +490,7 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage>
                       : ListView(
                           key: PageStorageKey('statistics-${_category.name}'),
                           controller: _scrolls[_category],
-                          cacheExtent: 0,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(0),
                           padding: padding,
                           children: _categorySections(context, wide: wide),
                         ),

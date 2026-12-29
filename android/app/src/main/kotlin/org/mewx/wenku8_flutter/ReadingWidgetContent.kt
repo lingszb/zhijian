@@ -10,7 +10,7 @@ internal class ReadingWidgetContent(json: JSONObject?) {
     val streakText = streak?.toString() ?: "—"
     val todaySeconds = number(json, "verifiedTodaySeconds")
     val localDay = json?.optString("localDay").orEmpty()
-    val skin = json?.optString("skinId")?.takeIf { it in listOf("seasons", "archive", "night", "film", "paper") } ?: "original"
+    val skin = json?.optString("skinId")?.takeIf { it in supportedSkins } ?: "original"
     val dailyGoal = (json?.opt("dailyGoalMinutes") as? Number)?.toDouble()
         ?.takeIf { it.isFinite() && it >= 1 && it <= 1440 && it % 1.0 == 0.0 }?.toInt() ?: 0
     val goalCaption: String get() = if (dailyGoal == 0) "" else if (todaySeconds == null) "每日目标 $dailyGoal 分钟"
@@ -29,8 +29,9 @@ internal class ReadingWidgetContent(json: JSONObject?) {
     private val completion = json?.optJSONObject("latestCompletion")
     val hasMoment = completion != null
     val finished = completion?.optBoolean("finished", true) != false
-    private val showBookDetails = json?.optBoolean("showBookDetails") == true
+    val showBookDetails = json?.optBoolean("showBookDetails") == true
     private val current = json?.optJSONObject("currentBook")
+    val hasCurrentBook = current != null && !current.isNull("title") && current.optString("title").isNotBlank()
     val resumeTitle = if (showBookDetails && current != null && !current.isNull("title")) current.optString("title") else ""
     val resumeChapter = if (showBookDetails && current != null && !current.isNull("chapter")) current.optString("chapter") else ""
     private fun privateText(key: String): String =
@@ -49,6 +50,23 @@ internal class ReadingWidgetContent(json: JSONObject?) {
     }
 
     companion object {
+        val supportedSkins = setOf("seasons", "archive", "night", "film", "paper", "ink")
+
+        /** Single routing contract shared by bound cards and native fallback views. */
+        fun canContinue(design: String, showBookDetails: Boolean, hasCurrentBook: Boolean): Boolean =
+            showBookDetails && hasCurrentBook && (design == "focus" || design == "desk")
+
+        fun showsResumeAction(design: String, family: Int, showBookDetails: Boolean, hasCurrentBook: Boolean): Boolean =
+            showBookDetails && hasCurrentBook && (design == "desk" || (design == "focus" && family == 2))
+
+        fun route(design: String, family: Int, showBookDetails: Boolean, hasCurrentBook: Boolean): String = when (design) {
+            "memory" -> "moments"
+            "quote" -> "excerpts"
+            "desk" -> if (canContinue(design, showBookDetails, hasCurrentBook)) "continue" else "statistics"
+            "classic" -> if (family == 2) "moments" else "statistics"
+            else -> "statistics"
+        }
+
         private fun number(json: JSONObject?, name: String): Int? =
             if (json == null || json.isNull(name) || !json.has(name)) null else json.optInt(name).coerceAtLeast(0)
 

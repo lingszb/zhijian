@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -7,9 +8,11 @@ import 'package:flutter/services.dart';
 
 import 'app_interactions.dart';
 import 'app_ui.dart';
+import 'book_identity.dart';
 import 'catalog.dart';
 import 'feature_pages.dart';
 import 'library_state.dart';
+import 'offline_repository.dart';
 import 'pages.dart' show ReaderLoaderPage;
 import 'reading_statistics_data.dart';
 import 'reading_year_recap.dart';
@@ -47,9 +50,18 @@ class _ReadingYearRecapPageState extends State<ReadingYearRecapPage> {
   bool get _reduceMotion =>
       widget.state.reduceMotion || MediaQuery.disableAnimationsOf(context);
 
+  Novel? _currentBook(int id) {
+    final repository = widget.repository;
+    if (repository is OfflineNovelRepository && isLocalBook(id)) {
+      // The imported original is authoritative for local books: a deleted
+      // import must not reopen from a stale recap snapshot or cached metadata.
+      return repository.local?.book(id);
+    }
+    return recapBook(widget.state, repository, id);
+  }
+
   Future<void> _openBook(StatisticsBookDays entry) async {
-    final book =
-        entry.book ?? recapBook(widget.state, widget.repository, entry.id);
+    final book = _currentBook(entry.id);
     if (book == null) {
       showNovelFeedback(context, '这本书已不在当前书库，无法打开');
       return;
@@ -226,6 +238,8 @@ class _YearCoverDeckState extends State<_YearCoverDeck>
   double _swipe = 0;
   double _stride = 168;
   int _anchor = 0;
+  double _dragStart = 0;
+  bool _pointerCancelled = false;
 
   int get _last => widget.books.length - 1;
   int get _index => _page.round().clamp(0, _last);
@@ -263,6 +277,8 @@ class _YearCoverDeckState extends State<_YearCoverDeck>
 
   void _onDragStart(DragStartDetails details) {
     _anchor = _index;
+    _dragStart = _page;
+    _pointerCancelled = false;
     _swipe = 0;
     _motion.stop();
   }
@@ -280,6 +296,19 @@ class _YearCoverDeckState extends State<_YearCoverDeck>
 
   void _onDragEnd(DragEndDetails details) {
     final velocity = details.velocity.pixelsPerSecond.dx;
+    // A pointer cancel is reported as a drag end before the cancel reaches the
+    // pointer listener, so settle once the whole event has been dispatched.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      if (_pointerCancelled) {
+        _onDragCancel();
+        return;
+      }
+      _settleDrag(velocity);
+    });
+  }
+
+  void _settleDrag(double velocity) {
     if (widget.reduceMotion) {
       var next = _anchor;
       if (_swipe < -56 || velocity < -420) next++;
@@ -288,9 +317,17 @@ class _YearCoverDeckState extends State<_YearCoverDeck>
       return;
     }
     final pageVelocity = -velocity / _stride;
-    var target = _anchor;
-    if (_page > _anchor + 0.22 || pageVelocity > 0.65) target++;
-    if (_page < _anchor - 0.22 || pageVelocity < -0.65) target--;
+    var target = _page.round();
+    if (pageVelocity > 0.65) {
+      target = _page.floor() + 1;
+    } else if (pageVelocity < -0.65) {
+      target = _page.ceil() - 1;
+    } else {
+      final travel = _page - _dragStart;
+      target = _anchor;
+      if (travel > 0.22) target = math.max(_anchor + 1, _page.round());
+      if (travel < -0.22) target = math.min(_anchor - 1, _page.round());
+    }
     target = target.clamp(0, _last);
     _anchor = target;
     _springTo(target.toDouble(), velocity: pageVelocity);
@@ -298,6 +335,7 @@ class _YearCoverDeckState extends State<_YearCoverDeck>
 
   void _onDragCancel() {
     _swipe = 0;
+    _pointerCancelled = false;
     if (widget.reduceMotion) return;
     _springTo(_anchor.toDouble());
   }
@@ -342,36 +380,42 @@ class _YearCoverDeckState extends State<_YearCoverDeck>
               onHorizontalDragEnd: _onDragEnd,
               onHorizontalDragCancel: _onDragCancel,
               onTap: () => widget.onOpen(_current),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  _stride = math.max(148, constraints.maxWidth * 0.42);
-                  final page = widget.reduceMotion ? _index.toDouble() : _page;
-                  final order =
-                      [
-                        for (var i = 0; i < widget.books.length; i++)
-                          if ((i - page).abs() <= 1.6) i,
-                      ]..sort(
-                        (a, b) => (b - page).abs().compareTo((a - page).abs()),
-                      );
-                  return SizedBox(
-                    height: 248,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        for (final i in order)
-                          _coverCard(
-                            widget.books[i],
-                            offset: (i - page) * _stride,
-                            scale: 1 - 0.1 * (i - page).abs().clamp(0, 1),
-                            opacity: 1 - 0.45 * (i - page).abs().clamp(0, 1),
-                            turns: widget.reduceMotion
-                                ? 0
-                                : ((page - i) * 0.05).clamp(-0.08, 0.08),
-                          ),
-                      ],
-                    ),
-                  );
-                },
+              child: Listener(
+                onPointerCancel: (_) => _pointerCancelled = true,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _stride = math.max(148, constraints.maxWidth * 0.42);
+                    final page = widget.reduceMotion
+                        ? _index.toDouble()
+                        : _page;
+                    final order =
+                        [
+                          for (var i = 0; i < widget.books.length; i++)
+                            if ((i - page).abs() <= 1.6) i,
+                        ]..sort(
+                          (a, b) =>
+                              (b - page).abs().compareTo((a - page).abs()),
+                        );
+                    return SizedBox(
+                      height: 248,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          for (final i in order)
+                            _coverCard(
+                              widget.books[i],
+                              offset: (i - page) * _stride,
+                              scale: 1 - 0.1 * (i - page).abs().clamp(0, 1),
+                              opacity: 1 - 0.45 * (i - page).abs().clamp(0, 1),
+                              turns: widget.reduceMotion
+                                  ? 0
+                                  : ((page - i) * 0.05).clamp(-0.08, 0.08),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),

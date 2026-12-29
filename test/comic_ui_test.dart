@@ -162,56 +162,129 @@ Future<void> _settleWrites(WidgetTester tester, SharedPreferences prefs) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('directoryVolumes keeps authored novel-style volumes and page rows', () {
-    final book = Novel(
-      id: 1,
-      title: '分卷漫画',
-      author: '作者',
-      genre: '',
-      summary: '',
-      colors: const [],
-      chapters: [
-        NovelChapter('封面', '', id: 1, volumeId: 1, volumeTitle: '第一卷'),
-        for (var i = 1; i <= 45; i++)
-          NovelChapter(
-            '第 $i 页',
+  test(
+    'directoryVolumes keeps authored volumes, directory jumps and legacy bookmarks',
+    () async {
+      final book = Novel(
+        id: 1,
+        title: '分卷漫画',
+        author: '作者',
+        genre: '',
+        summary: '',
+        colors: const [],
+        chapters: [
+          NovelChapter('封面', '', id: 1, volumeId: 1, volumeTitle: '第一卷'),
+          for (var i = 1; i <= 45; i++)
+            NovelChapter(
+              '第 $i 页',
+              '',
+              id: 100 + i,
+              volumeId: 1,
+              volumeTitle: '第一卷',
+            ),
+          const NovelChapter(
+            '后记',
             '',
-            id: 100 + i,
+            id: 200,
             volumeId: 1,
             volumeTitle: '第一卷',
           ),
-        const NovelChapter('后记', '', id: 200, volumeId: 1, volumeTitle: '第一卷'),
-        const NovelChapter('第二卷', '', id: 201, volumeId: 2, volumeTitle: '第二卷'),
-        const NovelChapter(
-          'Page 1',
-          '',
-          id: 301,
-          volumeId: 2,
-          volumeTitle: '第二卷',
-        ),
-        const NovelChapter(
-          'Page 2',
-          '',
-          id: 302,
-          volumeId: 2,
-          volumeTitle: '第二卷',
-        ),
-        const NovelChapter('短篇', '', id: 303, volumeId: 2, volumeTitle: '第二卷'),
-      ],
-    );
-    final groups = book.directoryVolumes;
-    expect(groups.map((group) => group.title), ['第一卷', '第二卷']);
-    expect(groups.map((group) => (group.start, group.end)), [
-      (0, 47),
-      (47, 51),
-    ]);
-    expect(groups.every((group) => group.firstPage == null), isTrue);
-    expect(book.directory[1].title, '第 1 页');
-    expect(book.directory[47].title, '第二卷');
-    expect(book.directory[50].title, '短篇');
-    expect(book.directory[1].chapter, 1);
-    expect(book.directoryIndexFor(25), 25);
-  });
+          const NovelChapter(
+            '第二卷',
+            '',
+            id: 201,
+            volumeId: 2,
+            volumeTitle: '第二卷',
+          ),
+          const NovelChapter(
+            'Page 1',
+            '',
+            id: 301,
+            volumeId: 2,
+            volumeTitle: '第二卷',
+          ),
+          const NovelChapter(
+            'Page 2',
+            '',
+            id: 302,
+            volumeId: 2,
+            volumeTitle: '第二卷',
+          ),
+          const NovelChapter(
+            '短篇',
+            '',
+            id: 303,
+            volumeId: 2,
+            volumeTitle: '第二卷',
+          ),
+        ],
+      );
+      final groups = book.directoryVolumes;
+      expect(groups.map((group) => group.title), ['第一卷', '第二卷']);
+      expect(groups.map((group) => group.key), ['1:0', '2:47']);
+      expect(groups.map((group) => (group.start, group.end)), [
+        (0, 47),
+        (47, 51),
+      ]);
+      expect(groups.map((group) => group.length), [47, 4]);
+      expect(book.directoryChapters, hasLength(51));
+      // Authored rows keep their own titles instead of 20-page display groups.
+      expect(book.directory, hasLength(51));
+      expect(book.directory[20].title, '第 20 页');
+      expect(book.directory[46].title, '后记');
+      expect(book.directory[47].title, '第二卷');
+      expect(book.directory[50].title, '短篇');
+      expect(book.directory[1].chapter, 1);
+      // Directory jumps land on the authored row and its source chapter ID.
+      expect(book.directoryIndexFor(25), 25);
+      expect(book.directory[book.directoryIndexFor(25)].target.chapterId, 125);
+      expect(book.directoryIndexFor(47), 47);
+      expect(book.directory[book.directoryIndexFor(47)].target.chapterId, 201);
+      expect(book.readingTitleFor(48), 'Page 1');
+      // Legacy marks only carry a chapter index: no chapterId was persisted.
+      SharedPreferences.setMockInitialValues({
+        'reader_bookmarks_${book.id}': jsonEncode([
+          {
+            'id': 'legacy-comic-bookmark',
+            'chapterTitle': '第 25 页',
+            'position': {
+              'chapter': 25,
+              'offset': 0.0,
+              'fraction': 0.0,
+              'fontSize': 18.0,
+              'width': 360.0,
+              'updatedAt': 1,
+              'paragraphIndex': 0,
+            },
+          },
+        ]),
+      });
+      final state = await LibraryState.load();
+      addTearDown(state.dispose);
+      final legacy = state.bookmarksFor(book.id).single;
+      expect(legacy.position.chapterId, 0);
+      final legacyChapter = state.chapterForPosition(book, legacy.position);
+      expect(legacyChapter, 25);
+      expect(
+        book.directory[book.directoryIndexFor(legacyChapter!)].title,
+        '第 25 页',
+      );
+      // Marks whose chapter moved keep resolving through the preserved ID.
+      final moved = ReadingPosition.fromJson({
+        'chapter': 0,
+        'chapterId': 201,
+        'offset': 0.0,
+        'fraction': 0.0,
+        'fontSize': 18.0,
+        'width': 360.0,
+        'updatedAt': 2,
+      });
+      final movedChapter = state.chapterForPosition(book, moved);
+      expect(movedChapter, 47);
+      expect(book.chapters[movedChapter!].title, '第二卷');
+      expect(book.directoryIndexFor(movedChapter), 47);
+    },
+  );
 
   test(
     'saved comic progress and bookmarks survive authored chapter rows',

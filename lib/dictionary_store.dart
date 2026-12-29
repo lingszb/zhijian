@@ -269,17 +269,19 @@ class DictionaryStore extends ChangeNotifier {
     );
   });
 
+  /// Moves the dictionary at [from] to [to] in the list after removal, the
+  /// adjusted index contract of ReorderableListView.onReorderItem.
   Future<void> reorder(int from, int to) => _exclusive(() async {
     await load();
     if (from < 0 ||
         from >= _dictionaries.length ||
         to < 0 ||
-        to > _dictionaries.length) {
+        to >= _dictionaries.length) {
       return;
     }
     final values = [..._dictionaries];
     final item = values.removeAt(from);
-    values.insert(to > from ? to - 1 : to, item);
+    values.insert(to, item);
     await _save(values);
   });
 

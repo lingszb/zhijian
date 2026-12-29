@@ -30,6 +30,9 @@ class ReaderCatalogue extends StatefulWidget {
     this.initialReversed = false,
     this.onOrderChanged,
     this.reduceMotion = false,
+    this.onAction,
+    this.onClose,
+    this.fillHeight = false,
   });
   final Novel novel;
   final int currentChapter;
@@ -41,6 +44,14 @@ class ReaderCatalogue extends StatefulWidget {
   final bool initialReversed;
   final ValueChanged<bool>? onOrderChanged;
   final bool reduceMotion;
+
+  /// When set, selections are delivered to the wide-window sidebar instead of
+  /// closing this widget as a navigator sheet.
+  final ValueChanged<Object>? onAction;
+  final VoidCallback? onClose;
+
+  /// Fill the parent height instead of the modal sheet's bounded height.
+  final bool fillHeight;
 
   @override
   State<ReaderCatalogue> createState() => _ReaderCatalogueState();
@@ -63,12 +74,44 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
   late List<int> _matches = _filter('');
   late final _entries = widget.novel.directory;
   late final _directoryChapters = widget.novel.directoryChapters;
-  late final _current = widget.novel.directoryIndexFor(
+  late int _current = _entryIndex();
+  int _entryIndex() => widget.novel.directoryIndexFor(
     widget.currentChapter,
     paragraph: widget.position?.paragraphIndex ?? 0,
     offset: widget.position?.textOffset ?? 0,
   );
-  late final int? _returnIndex = _savedDirectoryIndex();
+  int? get _returnIndex => _savedDirectoryIndex();
+
+  @override
+  void didUpdateWidget(ReaderCatalogue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final current = _entryIndex();
+    if (current == _current) return;
+    _current = current;
+    for (final volume in _volumes) {
+      if (_current >= volume.start && _current < volume.end) {
+        _expanded.add(volume.key);
+      }
+    }
+  }
+
+  void _emit(Object result) {
+    FocusScope.of(context).unfocus();
+    if (widget.onAction case final action?) {
+      action(result);
+    } else {
+      Navigator.pop(context, result);
+    }
+  }
+
+  void _close() {
+    FocusScope.of(context).unfocus();
+    if (widget.onClose case final close?) {
+      close();
+    } else {
+      Navigator.pop(context);
+    }
+  }
 
   int? _savedDirectoryIndex() {
     final point = widget.returnPoint;
@@ -171,27 +214,26 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
 
   @override
   Widget build(BuildContext context) {
+    Widget body() => LayoutBuilder(
+      builder: (context, constraints) {
+        // Small landscape/keyboard viewports can scroll the header as well;
+        // the chapter list still has its own finite lazy viewport.
+        if (constraints.maxHeight < 210) {
+          return SingleChildScrollView(
+            child: SizedBox(height: 300, child: _contents(context)),
+          );
+        }
+        return _contents(context);
+      },
+    );
+    if (widget.fillHeight) return body();
     final media = MediaQuery.of(context);
     final available = math.max(
       0.0,
       media.size.height - media.padding.vertical - media.viewInsets.bottom - 40,
     );
     final height = math.min(media.size.height * .64, available);
-    return SizedBox(
-      height: height,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Small landscape/keyboard viewports can scroll the header as well;
-          // the chapter list still has its own finite lazy viewport.
-          if (constraints.maxHeight < 210) {
-            return SingleChildScrollView(
-              child: SizedBox(height: 300, child: _contents(context)),
-            );
-          }
-          return _contents(context);
-        },
-      ),
-    );
+    return SizedBox(height: height, child: body());
   }
 
   void _toggleSearch() {
@@ -230,10 +272,7 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
               GlassIconButton.custom(
                 key: const ValueKey('reader-catalogue-illustrations'),
                 label: '查看本卷插图',
-                onPressed: () => Navigator.pop(
-                  context,
-                  ReaderCatalogueAction.openIllustrations,
-                ),
+                onPressed: () => _emit(ReaderCatalogueAction.openIllustrations),
                 child: ArchiveIcon.symbol(
                   ArchiveSymbol.volumeIllustrations,
                   size: 22,
@@ -258,9 +297,10 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
               ),
             ),
             GlassIconButton(
+              key: const ValueKey('reader-catalogue-close'),
               icon: CupertinoIcons.xmark,
-              label: '关闭目录',
-              onPressed: () => Navigator.pop(context),
+              label: widget.onClose == null ? '关闭目录' : '收起目录',
+              onPressed: _close,
             ),
           ],
         ),
@@ -291,10 +331,8 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
               Expanded(
                 child: GlassTextButton(
                   key: const ValueKey('reader-return-point'),
-                  onPressed: () => Navigator.pop(
-                    context,
-                    ReaderCatalogueAction.returnToReadingPoint,
-                  ),
+                  onPressed: () =>
+                      _emit(ReaderCatalogueAction.returnToReadingPoint),
                   child: const AppText('回到原阅读点'),
                 ),
               )
@@ -436,15 +474,11 @@ class _ReaderCatalogueState extends State<ReaderCatalogue>
       selected: current,
       child: JellyTapSurface(
         key: ValueKey('reader-chapter-$index'),
-        onTap: () {
-          FocusScope.of(context).unfocus();
-          Navigator.pop(
-            context,
-            widget.novel.navigation?.entries.isNotEmpty == true
-                ? entry.target
-                : entry.chapter,
-          );
-        },
+        onTap: () => _emit(
+          widget.novel.navigation?.entries.isNotEmpty == true
+              ? entry.target
+              : entry.chapter,
+        ),
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
           padding: EdgeInsets.fromLTRB(

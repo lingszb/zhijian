@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -24,6 +25,15 @@ import java.io.File
 private const val widgetChannel = "org.mewx.wenku8/reading_widgets"
 private const val widgetPreferences = "reading_widgets_v1"
 private const val widgetDestination = "wenku_reading_surface"
+private const val widgetLogTag = "ReadingWidgets"
+/** App-side per-instance budget before handing a bitmap to RemoteViews.
+ * The largest desktop render produced by Dart is 600×600 ARGB_8888
+ * (1.44 MiB); 2 MiB decoded and 1024 px per edge leave headroom while
+ * rejecting oversized or malformed PNGs from the RemoteViews payload. */
+private const val widgetImageMaxBytes = 2_097_152L
+private const val widgetBitmapMaxBytes = 2_097_152L
+private const val widgetBitmapMaxEdge = 1024
+private const val widgetBitmapMaxPixels = widgetBitmapMaxBytes / 4
 
 /** Stable identities shared with ReadingVisualTheme in Dart. Live native fields
  * and activity charts remain separate from supporting art. The three old values
@@ -167,18 +177,25 @@ open class ReadingWidgetProvider(private val family: Int) : AppWidgetProvider() 
     }
     override fun onDeleted(context: Context, ids: IntArray) { ids.forEach { ReadingWidgetCards.remove(context, it) } }
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) update(context, manager, id, family)
+        for (id in ids) updateSafely(context, manager, id, family)
     }
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-        update(context, manager, id, family)
+        updateSafely(context, manager, id, family)
     }
     companion object {
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             listOf(ReadingSmallWidget::class.java, ReadingMediumWidget::class.java, ReadingLargeWidget::class.java)
                 .forEachIndexed { family, type ->
-                    manager.getAppWidgetIds(ComponentName(context, type)).forEach { update(context, manager, it, family) }
+                    val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, type)) }.getOrDefault(IntArray(0))
+                    ids.forEach { updateSafely(context, manager, it, family) }
                 }
+        }
+        /** One broken widget instance must not block refresh of the remaining instances. */
+        private fun updateSafely(context: Context, manager: AppWidgetManager, id: Int, family: Int) {
+            runCatching { update(context, manager, id, family) }.onFailure {
+                Log.w(widgetLogTag, "Widget $id (family $family) refresh failed", it)
+            }
         }
         private fun update(context: Context, manager: AppWidgetManager, id: Int, family: Int) {
             ReadingWidgetCards.render(context, manager, id, family)?.let { manager.updateAppWidget(id, it); return }
@@ -192,8 +209,7 @@ open class ReadingWidgetProvider(private val family: Int) : AppWidgetProvider() 
                 val width = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, if (family == 0) 170 else 350).coerceAtLeast(140)
                 val height = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, if (family == 2) 350 else 170).coerceAtLeast(140)
                 val imagePath = json?.optJSONObject("desktopImages")?.optString(listOf("small", "medium", "large")[family])
-                val image = imagePath?.takeIf { File(it).parentFile == File(context.filesDir, "reading-desktop") }
-                    ?.let { BitmapFactory.decodeFile(it) }
+                val image = decodeDesktopImage(context, imagePath)
                 val designed = if (image == null) ReadingWidgetDesignViews.create(context, content, design, family, width, height)
                     else RemoteViews(context.packageName, R.layout.reading_widget_rendered).apply {
                         setImageViewBitmap(R.id.widget_rendered_face, image)
@@ -204,9 +220,10 @@ open class ReadingWidgetProvider(private val family: Int) : AppWidgetProvider() 
                         }
                         setContentDescription(R.id.widget_rendered_face, "纸间。阅读 ${ReadingWidgetContent.minutes(content.todaySeconds)} 分钟，连续 ${content.streakText} 天。${content.footer}")
                     }
+                val route = ReadingWidgetContent.route(design, family, content.showBookDetails, content.hasCurrentBook)
                 val intent = Intent(context, ReaderActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(widgetDestination, if (design == "memory") "moments" else if (design == "desk") "continue" else "statistics")
+                    putExtra(widgetDestination, route)
                 }
                 designed.setOnClickPendingIntent(R.id.reading_widget_root, PendingIntent.getActivity(context, id, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -274,7 +291,7 @@ open class ReadingWidgetProvider(private val family: Int) : AppWidgetProvider() 
                     if (bitmap != null) views.setImageViewBitmap(R.id.widget_cover, bitmap)
                 }
             }
-            val destination = if (family == 2) "moments" else "statistics"
+            val destination = ReadingWidgetContent.route("classic", family, content.showBookDetails, content.hasCurrentBook)
             val intent = Intent(context, ReaderActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(widgetDestination, destination)
@@ -284,6 +301,38 @@ open class ReadingWidgetProvider(private val family: Int) : AppWidgetProvider() 
             // A full replacement releases the previous cover bitmap allocation.
             manager.updateAppWidget(id, views)
         }
+        /** Bounded decode for published desktop card PNGs: validate the file,
+         * sample down to the per-instance budget, and return null when the
+         * sampled bitmap still exceeds it so callers fall back to the
+         * lightweight design layout instead of sending a huge bitmap. */
+        internal fun decodeDesktopImage(context: Context, path: String?): Bitmap? = runCatching {
+            val name = path?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val file = File(name)
+            if (file.parentFile != File(context.filesDir, "reading-desktop")) return@runCatching null
+            if (!file.isFile || file.length() !in 8L..widgetImageMaxBytes) return@runCatching null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(name, bounds)
+            val width = bounds.outWidth
+            val height = bounds.outHeight
+            if (width <= 0 || height <= 0) return@runCatching null
+            var sample = 1
+            while (width / sample > widgetBitmapMaxEdge || height / sample > widgetBitmapMaxEdge ||
+                (width / sample).toLong() * (height / sample).toLong() > widgetBitmapMaxPixels) {
+                if (sample >= 1 shl 24) return@runCatching null
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inSampleSize = sample
+            }
+            val bitmap = BitmapFactory.decodeFile(name, options) ?: return@runCatching null
+            if (bitmap.width > widgetBitmapMaxEdge || bitmap.height > widgetBitmapMaxEdge ||
+                bitmap.byteCount.toLong() > widgetBitmapMaxBytes) {
+                bitmap.recycle()
+                return@runCatching null
+            }
+            bitmap
+        }.getOrNull()
         internal fun decodeCover(path: String): Bitmap? = runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)

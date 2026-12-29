@@ -36,6 +36,8 @@
 | [2026-11-04 本地阅读移除](archive/2026-11-04-local-reader-removal.md) | 功能删除 checkpoints、当时设备验收与限制；不是现行 Git 提交流程 |
 | [2026-11-06 四季资产审计](archive/2026-11-06-seasonal-art-audit.md) | 修复前缺图、调用链、问答选择和实施过程；现行约定见 SEASONAL_ART.md |
 | [2026-11-11 EPUB 性能优化](archive/2026-11-11-epub-performance.md) | 图片密集型章节加载的实现、测量结果与未验证项；现行阅读器行为见 READER.md |
+| [2026-12-29 Android 17 T1 / M1 / T2 收口](archive/2026-12-29-android17-t1-m1-t2-closeout.md) | `634d449` 上的 T1 盘点、T2 依赖审查与 M1 干净归档复现；设备验收与 T3–T5 仍未完成 |
+| [2026-12-29 Android 17 阶段推进](archive/2026-12-29-android17-v020-progress.md) | 0.2.0 后续阶段的协同推进、主代理验收与未验证项；随模块验收更新 |
 
 ## 资产与 Agent 入口
 

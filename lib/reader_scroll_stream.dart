@@ -433,9 +433,8 @@ class _ReaderScrollStreamState<T> extends State<ReaderScrollStream<T>> {
       physics: const ClampingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      cacheExtent: (MediaQuery.sizeOf(context).height * .75).clamp(
-        250.0,
-        900.0,
+      scrollCacheExtent: ScrollCacheExtent.pixels(
+        (MediaQuery.sizeOf(context).height * .75).clamp(250.0, 900.0),
       ),
       slivers: [
         _list(_before, _backAnchor),

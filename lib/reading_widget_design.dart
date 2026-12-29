@@ -12,4 +12,37 @@ enum ReadingWidgetDesign {
   final String label, description;
   static ReadingWidgetDesign fromId(String? value) =>
       values.where((design) => design.name == value).firstOrNull ?? classic;
+
+  /// Single routing contract shared with ReadingWidgetContent.kt.
+  bool canContinue({
+    required bool showBookDetails,
+    required bool hasCurrentBook,
+  }) => showBookDetails && hasCurrentBook && (this == focus || this == desk);
+
+  bool showsResumeAction({
+    required bool isLarge,
+    required bool showBookDetails,
+    required bool hasCurrentBook,
+  }) =>
+      showBookDetails &&
+      hasCurrentBook &&
+      (this == desk || (this == focus && isLarge));
+
+  String route({
+    required bool isLarge,
+    required bool showBookDetails,
+    required bool hasCurrentBook,
+  }) => switch (this) {
+    memory => 'moments',
+    quote => 'excerpts',
+    desk =>
+      canContinue(
+            showBookDetails: showBookDetails,
+            hasCurrentBook: hasCurrentBook,
+          )
+          ? 'continue'
+          : 'statistics',
+    classic => isLarge ? 'moments' : 'statistics',
+    focus || week || calendar => 'statistics',
+  };
 }

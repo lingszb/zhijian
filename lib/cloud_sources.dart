@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 import 'package:crypto/crypto.dart';
 import 'book_import_limits.dart';
+import 'private_network.dart';
 part 'cloud_s3.dart';
 
 enum CloudSourceKind {
@@ -269,6 +270,7 @@ class CloudTransferCancelled implements Exception {
 
 String cloudFailureMessage(Object failure) => switch (failure) {
   CloudSourceFailure e => e.message,
+  LocalNetworkAccessException e => e.message,
   CloudTransferCancelled _ => '已取消，已导入的书籍仍保留',
   TimeoutException _ => '连接超时，请检查网络后重试',
   HandshakeException _ => '证书验证失败，请检查服务端 HTTPS 配置',
@@ -324,9 +326,10 @@ abstract class CloudBookClient {
 /// A bounded, cancellable request. Redirects are followed explicitly so DAV
 /// Basic authentication and Quark sessions never leak to unrelated origins.
 class CloudHttp {
-  CloudHttp({HttpClient Function()? clientFactory})
+  CloudHttp({HttpClient Function()? clientFactory, this.localNetwork})
     : _factory = clientFactory ?? HttpClient.new;
   final HttpClient Function() _factory;
+  final LocalNetworkPermission? localNetwork;
   HttpClient? _client;
   bool _closed = false;
   static const maxBookBytes = maxLocalEpubBytes;
@@ -355,6 +358,8 @@ class CloudHttp {
   }) async {
     if (_closed) throw const CloudTransferCancelled();
     validateUrl(uri, allowHttp: allowHttp);
+    final networkAccess = localNetwork ?? LocalNetworkPermission.instance;
+    await networkAccess.ensureAccessForUri(uri);
     _client ??= _factory()..connectionTimeout = const Duration(seconds: 20);
     final client = _client!;
     try {
@@ -384,6 +389,7 @@ class CloudHttp {
           final next = uri.resolve(location);
           // HTTPS may never be downgraded, even when a LAN HTTP endpoint was allowed.
           validateUrl(next, allowHttp: allowHttp && uri.scheme == 'http');
+          await networkAccess.ensureAccessForUri(next);
           uri = next;
           continue;
         }

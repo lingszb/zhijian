@@ -84,16 +84,19 @@ internal object ReadingWidgetCards {
             if (Build.VERSION.SDK_INT >= 31 && appearance == "system") views.setIcon(R.id.widget_rendered_face, "setImageIcon", icon("light"), icon("dark"))
             else views.setImageViewIcon(R.id.widget_rendered_face, icon(if (dark) "dark" else "light"))
             val design = card.getString("design")
+            val showBookDetails = card.optBoolean("showBookDetails", false)
+            val hasRecent = showBookDetails && card.optBoolean("hasRecent", false)
             val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
             if (design != "quote" && card.optString("localDay") != today) {
                 views.setViewVisibility(R.id.widget_rendered_date, View.VISIBLE)
                 views.setTextViewText(R.id.widget_rendered_date, "截至 " + card.optString("localDay").replace('-', '.'))
             }
-            val route = when (design) { "memory" -> "moments"; "quote" -> "excerpts"; "desk" -> if (card.optBoolean("hasRecent")) "continue" else "statistics"; else -> "statistics" }
+            val route = ReadingWidgetContent.route(design, family, showBookDetails, hasRecent)
             views.setOnClickPendingIntent(R.id.reading_widget_root, open(c, id, route))
             views.setContentDescription(R.id.widget_rendered_face, card.getString("name"))
-            if ((family == 2 && card.optBoolean("hasRecent") && design != "desk") || (design == "desk" && card.optBoolean("hasRecent"))) {
-                views.setViewVisibility(R.id.widget_recent_action, View.VISIBLE)
+            val showResumeAction = ReadingWidgetContent.showsResumeAction(design, family, showBookDetails, hasRecent)
+            views.setViewVisibility(R.id.widget_recent_action, if (showResumeAction) View.VISIBLE else View.GONE)
+            if (showResumeAction) {
                 views.setOnClickPendingIntent(R.id.widget_recent_action, open(c, id, "continue"))
             }
             views.setViewVisibility(R.id.widget_desk_stats, if (design == "desk") View.VISIBLE else View.GONE)
@@ -111,7 +114,7 @@ internal object ReadingWidgetCards {
                 views.setViewVisibility(R.id.widget_quote_panel, View.VISIBLE)
                 views.setViewPadding(R.id.widget_quote_panel, px((if (family == 1) 30 else 16) * sx), px((if (family == 2) 230 else if (family == 0) 62 else 50) * sy), px(16 * sx), px((if (family == 2) 44 else 36) * sy))
                 views.setTextViewText(R.id.widget_quote_text, quote?.optString("text") ?: "在阅读中留下喜欢的句子")
-                views.setTextViewText(R.id.widget_quote_source, quote?.optString("source") ?: "")
+                views.setTextViewText(R.id.widget_quote_source, if (showBookDetails) quote?.optString("source").orEmpty() else "")
                 views.setTextViewTextSize(R.id.widget_quote_text, TypedValue.COMPLEX_UNIT_DIP, (if (family == 2) 20 else if (family == 1) 16 else 14) * sx)
                 if (family == 2 && quotes.length() > 0) { views.setViewVisibility(R.id.widget_quote_count, View.VISIBLE); views.setTextViewText(R.id.widget_quote_count, "共 ${quotes.length()} 条摘录") }
                 for (view in listOf(R.id.widget_quote_text, R.id.widget_quote_source, R.id.widget_quote_count)) {

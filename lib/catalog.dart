@@ -299,16 +299,8 @@ class NovelChapter {
 /// Contiguous volume ranges keep the original, flat chapter indices stable.
 /// Old directories without volume metadata remain a plain chapter list.
 class NovelVolume {
-  const NovelVolume(
-    this.key,
-    this.title,
-    this.start,
-    this.end, {
-    this.firstPage,
-  });
+  const NovelVolume(this.key, this.title, this.start, this.end);
 
-  /// First page number when this entry folds a run of consecutive page rows.
-  final int? firstPage;
   final String key, title;
   final int start, end;
   int get length => end - start;

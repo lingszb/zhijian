@@ -117,6 +117,78 @@ Future<Uint8List> loadComicThumbnailBytes({
   return loadFromCache(url);
 }
 
+/// Small bounded task queue shared by the thumbnail strip and the overview
+/// grid, with test-observable in-flight counters. Each of [maxConcurrent]
+/// lanes runs one load at a time; a lane waiting for [visibleDecode] or its
+/// own task does not start anything else. Loads are started only after the
+/// pending visible-page decode clears, so the visible page keeps priority.
+class ComicThumbnailQueue {
+  ComicThumbnailQueue({
+    required this.maxConcurrent,
+    this.visibleDecode,
+    this.shouldRun,
+  }) : assert(maxConcurrent > 0) {
+    _lanes = List<Future<void>>.generate(
+      maxConcurrent,
+      (_) => Future<void>.value(),
+    );
+  }
+
+  /// Maximum number of thumbnail loads allowed to run at once.
+  final int maxConcurrent;
+
+  /// Pending visible-page decode, if any. Re-read after each await so a newer
+  /// visible decode also takes priority.
+  final Future<void>? Function()? visibleDecode;
+
+  /// Final check run inside the lane before starting a load (for example
+  /// whether the overview is still open).
+  final bool Function()? shouldRun;
+
+  late final List<Future<void>> _lanes;
+  int _nextLane = 0;
+  int _inFlight = 0;
+  int _peakInFlight = 0;
+  int _started = 0;
+
+  /// Loads currently executing (excluding tasks still queued or waiting for
+  /// the visible page).
+  int get inFlight => _inFlight;
+
+  /// Highest [inFlight] value reached so far.
+  int get peakInFlight => _peakInFlight;
+
+  /// Loads that have started so far.
+  int get started => _started;
+
+  /// Queues [load] on the next lane. Tasks run in scheduling order per lane.
+  void schedule(Future<void> Function() load) {
+    final lane = _nextLane++ % _lanes.length;
+    _lanes[lane] = _lanes[lane]
+        .then((_) async {
+          while (true) {
+            final pending = visibleDecode?.call();
+            if (pending == null) break;
+            await pending;
+            // A completed decode that is still referenced must not spin the lane.
+            if (identical(visibleDecode?.call(), pending)) break;
+          }
+          if (shouldRun != null && !shouldRun!()) return;
+          _started++;
+          _inFlight++;
+          if (_inFlight > _peakInFlight) _peakInFlight = _inFlight;
+          try {
+            await load();
+          } finally {
+            _inFlight--;
+          }
+        })
+        .catchError((Object _) {
+          // A failed task must not poison its lane for later thumbnails.
+        });
+  }
+}
+
 /// Compact thumbnail image that reuses the reader's byte loader. Decoding is
 /// bounded by [cacheWidth] and failures collapse to a small placeholder.
 class ComicThumbnailImage extends StatefulWidget {

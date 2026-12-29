@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +8,119 @@ import 'personal_images.dart' show validBackgroundId;
 
 const minimumReaderFontSize = 10.0;
 const maximumReaderFontSize = 27.0;
+
+/// Comfortable range for the reading line width (logical pixels, excluding
+/// page margins). The upper bound keeps a single paginated column below the
+/// two-page threshold for every margin combination.
+const minimumReaderContentWidth = 280.0;
+const maximumReaderContentWidth = 640.0;
+const defaultReaderContentWidth = 640.0;
+
+/// Logical width reserved for the wide-window catalogue sidebar and the
+/// narrowest content region that still benefits from it.
+const readerCatalogueSidebarWidth = 320.0;
+const minimumReaderReadableWidth = 640.0;
+const minimumSpreadPageWidth = 340.0;
+const minimumSpreadWindowHeight = 360.0;
+
+/// Width-based reader layout decision. The catalogue sidebar and the reading
+/// column depend only on available window/parent width, never on screen
+/// orientation. [columnWidth] is the persisted reading geometry width.
+class ReaderWindowLayout {
+  const ReaderWindowLayout._({
+    required this.windowWidth,
+    required this.sidebarCapable,
+    required this.sidebarWidth,
+    required this.columnWidth,
+    required this.extraLeft,
+    required this.extraRight,
+    required this.lineWidth,
+    required this.spread,
+  });
+
+  final double windowWidth;
+  final bool sidebarCapable;
+  final double sidebarWidth;
+
+  /// Effective layout box width (text column plus horizontal margins).
+  final double columnWidth;
+
+  /// Centring space inside the content region, outside the page margins.
+  final double extraLeft, extraRight;
+
+  /// Width of one text line in the resulting layout.
+  final double lineWidth;
+
+  /// Whether a paginated two-page spread is used.
+  final bool spread;
+
+  bool get sidebarVisible => sidebarWidth > 0;
+  double get contentRegionWidth => math.max(0.0, windowWidth - sidebarWidth);
+
+  factory ReaderWindowLayout.resolve({
+    required double windowWidth,
+    required double maxContentWidth,
+    bool paginated = false,
+    double windowHeight = double.infinity,
+    double safeLeft = 0,
+    double safeRight = 0,
+    double marginLeft = 26,
+    double marginRight = 26,
+    bool sidebarOpen = true,
+    bool hasChapters = true,
+  }) {
+    final width = math.max(0.0, windowWidth);
+    final readable = width - readerCatalogueSidebarWidth - safeLeft - safeRight;
+    final sidebarCapable = readable >= minimumReaderReadableWidth;
+    final sidebar = sidebarCapable && sidebarOpen && hasChapters
+        ? readerCatalogueSidebarWidth
+        : 0.0;
+    final available = math.max(0.0, width - sidebar - safeLeft - safeRight);
+    final margins = marginLeft + marginRight;
+    final binding = margins / 2;
+    final gutterHalf = math.max(20.0, binding);
+    final textAvailable = math.max(0.0, available - margins);
+    final limit = maxContentWidth.clamp(
+      minimumReaderContentWidth,
+      maximumReaderContentWidth,
+    );
+    if (paginated &&
+        windowHeight >= minimumSpreadWindowHeight &&
+        limit >= minimumSpreadPageWidth &&
+        textAvailable + binding * 2 >= 720) {
+      final pageWidth = textAvailable / 2 - gutterHalf;
+      if (pageWidth >= minimumSpreadPageWidth) {
+        // Keep each leaf within the preferred line width on very wide windows.
+        final text = math.min(textAvailable, 2 * (limit + gutterHalf));
+        final extra = math.max(0.0, textAvailable - text);
+        final extraLeft = extra / 2;
+        return ReaderWindowLayout._(
+          windowWidth: width,
+          sidebarCapable: sidebarCapable,
+          sidebarWidth: sidebar,
+          columnWidth: text + margins,
+          extraLeft: extraLeft,
+          extraRight: extra - extraLeft,
+          lineWidth: text / 2 - gutterHalf,
+          spread: true,
+        );
+      }
+    }
+    final text = math.min(textAvailable, limit);
+    final extra = math.max(0.0, textAvailable - text);
+    final extraLeft = extra / 2;
+    return ReaderWindowLayout._(
+      windowWidth: width,
+      sidebarCapable: sidebarCapable,
+      sidebarWidth: sidebar,
+      columnWidth: text + margins,
+      extraLeft: extraLeft,
+      extraRight: extra - extraLeft,
+      lineWidth: text,
+      spread: false,
+    );
+  }
+}
 
 enum ReaderPaper {
   system('跟随外观'),
@@ -154,9 +268,13 @@ class ReaderPreferences {
     this.backgroundImage,
     this.backgroundOpacity = .18,
     this.backgroundFit = BoxFit.cover,
+    this.maxContentWidth = defaultReaderContentWidth,
   });
   final ReaderPaper paper;
   final double margin, paragraphGap, autoScrollSpeed;
+
+  /// Preferred maximum line width in logical pixels, excluding page margins.
+  final double maxContentWidth;
   final bool paragraphGapOverride, catalogueReversed;
   // Null horizontal edges preserve old records and existing margin callers.
   final double? marginLeft, marginRight;
@@ -205,12 +323,15 @@ class ReaderPreferences {
         letterSpacing == .1 && textWeight == ReaderTextWeight.regular
         ? ''
         : ':text=$letterSpacing,${textWeight.name}';
+    final widthKey = maxContentWidth == defaultReaderContentWidth
+        ? ''
+        : ':width=$maxContentWidth';
     if (mode == ReaderMode.vertical &&
         verticalLatinOrientation == ReaderVerticalLatinOrientation.upright) {
-      return '$geometry$gapKey$textKey:latin=upright$modeKey';
+      return '$geometry$gapKey$textKey:latin=upright$modeKey$widthKey';
     }
     // Existing preferences retain exactly the same persisted layout key.
-    return '$geometry$gapKey$modeKey$textKey';
+    return '$geometry$gapKey$modeKey$textKey$widthKey';
   }
 
   Color background(bool dark) => switch (paper) {
@@ -275,6 +396,8 @@ class ReaderPreferences {
     if (backgroundImage != null) 'backgroundImage': backgroundImage,
     'backgroundOpacity': backgroundOpacity,
     'backgroundFit': backgroundFit.name,
+    if (maxContentWidth != defaultReaderContentWidth)
+      'maxContentWidth': maxContentWidth,
   };
   factory ReaderPreferences.fromJson(Map<String, dynamic> json) {
     double number(String key, double min, double max, double fallback) {
@@ -370,6 +493,12 @@ class ReaderPreferences {
         json['pageEffect'] ?? 'staggered',
       ),
       pageSpeed: ReaderPageSpeed.values.byName(json['pageSpeed'] ?? 'normal'),
+      maxContentWidth: number(
+        'maxContentWidth',
+        minimumReaderContentWidth,
+        maximumReaderContentWidth,
+        defaultReaderContentWidth,
+      ),
     );
   }
   static ReaderPreferences fromRecord(Object? record) {
@@ -421,6 +550,7 @@ class ReaderPreferences {
     bool clearBackground = false,
     double? backgroundOpacity,
     BoxFit? backgroundFit,
+    double? maxContentWidth,
   }) => ReaderPreferences(
     paper: paper ?? this.paper,
     margin: margin ?? this.margin,
@@ -464,6 +594,7 @@ class ReaderPreferences {
         : backgroundImage ?? this.backgroundImage,
     backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
     backgroundFit: backgroundFit ?? this.backgroundFit,
+    maxContentWidth: maxContentWidth ?? this.maxContentWidth,
   );
 
   /// A book can keep its typography while interaction and device settings
@@ -488,6 +619,7 @@ class ReaderPreferences {
     backgroundImage: layout.backgroundImage,
     backgroundOpacity: layout.backgroundOpacity,
     backgroundFit: layout.backgroundFit,
+    maxContentWidth: layout.maxContentWidth,
     tapPaging: tapPaging,
     tapBothSidesNext: tapBothSidesNext,
     volumePaging: volumePaging,

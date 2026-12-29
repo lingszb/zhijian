@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/scheduler.dart';
 import 'app_interactions.dart';
 import 'app_typography.dart';
@@ -53,7 +54,7 @@ class _FontSettingsPageState extends State<FontSettingsPage> {
       reduceMotion: state.reduceMotion,
       heightFactor: .72,
       builder: (sheet) => ListView(
-        cacheExtent: 0,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(0),
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
         children: [
           ArchiveSection(
@@ -307,7 +308,7 @@ class _FontSettingsPageState extends State<FontSettingsPage> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
               child: ListView(
-                cacheExtent: 0,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(0),
                 padding: EdgeInsets.fromLTRB(
                   24,
                   MediaQuery.paddingOf(context).top +

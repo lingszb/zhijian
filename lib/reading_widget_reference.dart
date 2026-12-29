@@ -104,7 +104,10 @@ String _description(
     data.showBookDetails ? data.latestCompletion?.title ?? '尚无阅读纪念' : '阅读纪念',
   ReadingWidgetDesign.quote => quote ?? '在阅读中留下喜欢的句子',
   ReadingWidgetDesign.desk =>
-    data.showBookDetails && data.currentBook != null
+    data.design.canContinue(
+          showBookDetails: data.showBookDetails,
+          hasCurrentBook: data.currentBook != null,
+        )
         ? '继续阅读 ${data.currentBook!.title}，今日 ${widgetMinutes(data.verifiedTodaySeconds)} 分钟'
         : '今日阅读 ${widgetMinutes(data.verifiedTodaySeconds)} 分钟，连续 ${data.qualifiedStreakDays ?? '—'} 天',
   _ => '本周阅读 ${widgetMinutes(data.weekSeconds)} 分钟',

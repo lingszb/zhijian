@@ -1171,7 +1171,7 @@ class GlassOverlayTransition extends StatelessWidget {
     if (anchor != null) {
       return SizeTransition(
         sizeFactor: animation.drive(CurveTween(curve: NovelMotion.ease)),
-        axisAlignment: 1,
+        alignment: const Alignment(-1.0, 1.0),
         child: RepaintBoundary(child: child),
       );
     }
@@ -1367,7 +1367,7 @@ class _AnimatedOptionSectionState extends State<AnimatedOptionSection>
             excluding: !widget.expanded,
             child: SizeTransition(
               sizeFactor: _size,
-              axisAlignment: -1,
+              alignment: const Alignment(-1.0, -1.0),
               child: RevealFromTop(animation: _clock, child: widget.child),
             ),
           ),

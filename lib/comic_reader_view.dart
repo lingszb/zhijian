@@ -935,6 +935,9 @@ class ComicReaderState extends State<ComicReaderView>
         context: context,
         available: viewport,
         current: current,
+        // Only called with known header dimensions; unknown or invalid sizes
+        // use the cache's bounded comicFallbackDecodeWidth instead of the
+        // original pixels at full size.
         comicWidth: (size) => comicDecodeWidth(
           size,
           width,
@@ -998,31 +1001,47 @@ class ComicReaderState extends State<ComicReaderView>
 
   // ---- Thumbnails, overview and manual marks -----------------------------
 
-  Future<void> _stripQueue = Future.value();
-  final _gridQueue = <Future<void>>[Future.value(), Future.value()];
-  int _gridSlot = 0;
-
   // Limit both the source read and the actual pixel decode. Recycled tiles
-  // check their generation before starting work.
+  // check their generation before starting work. The strip is strictly serial
+  // and the overview grid allows at most two lanes; both wait for a pending
+  // visible-page decode.
+  late final ComicThumbnailQueue _stripThumbnails = ComicThumbnailQueue(
+    maxConcurrent: 1,
+    visibleDecode: () => mounted ? _visibleDecode : null,
+    shouldRun: () => mounted,
+  );
+  late final ComicThumbnailQueue _gridThumbnails = ComicThumbnailQueue(
+    maxConcurrent: 2,
+    visibleDecode: () => mounted ? _visibleDecode : null,
+    shouldRun: () => mounted && _overviewOpen,
+  );
+
+  @visibleForTesting
+  ComicThumbnailQueue get stripThumbnailQueue => _stripThumbnails;
+
+  @visibleForTesting
+  ComicThumbnailQueue get gridThumbnailQueue => _gridThumbnails;
+
+  @visibleForTesting
+  Future<void>? get debugVisibleDecode => _visibleDecode;
+
+  @visibleForTesting
+  set debugVisibleDecode(Future<void>? value) => _visibleDecode = value;
+
+  @visibleForTesting
+  bool get debugOverviewOpen => _overviewOpen;
+
+  @visibleForTesting
+  set debugOverviewOpen(bool value) => _overviewOpen = value;
+
   void _scheduleGridThumbnail(Future<void> Function() load) {
-    final slot = _gridSlot++ % _gridQueue.length;
-    _gridQueue[slot] = _gridQueue[slot].then((_) async {
-      while (mounted && _visibleDecode != null) {
-        await _visibleDecode;
-      }
-      if (mounted && _overviewOpen) await load();
-    });
+    _gridThumbnails.schedule(load);
   }
 
   bool _overviewOpen = false;
 
   void _scheduleThumbnail(Future<void> Function() load) {
-    _stripQueue = _stripQueue.then((_) async {
-      while (mounted && _visibleDecode != null) {
-        await _visibleDecode;
-      }
-      if (mounted) await load();
-    });
+    _stripThumbnails.schedule(load);
   }
 
   /// Thumbnails reuse the reader's loader and cache; they never build a
@@ -3426,21 +3445,43 @@ class _ComicPageSurface extends StatelessWidget {
     };
   }
 
-  Widget _legacy(int? decodeWidth) => Image.memory(
-    bytes,
-    cacheWidth: decodeWidth,
-    key: ValueKey('comic-image-$url'),
-    fit: _fit,
-    frameBuilder: _preview(_fit),
-    width: naturalSize ? width : (width ?? double.infinity),
-    height: naturalSize ? null : (height ?? double.infinity),
-    alignment: Alignment.center,
-    gaplessPlayback: true,
-    semanticLabel: excludeFromSemantics ? null : label,
-    excludeFromSemantics: excludeFromSemantics,
-    filterQuality: FilterQuality.medium,
-    errorBuilder: (context, error, stack) => _failure(),
-  );
+  Widget _legacy(int? decodeWidth, {bool preventUpscale = false}) {
+    if (preventUpscale && decodeWidth != null) {
+      return Image(
+        image: ResizeImage(
+          MemoryImage(bytes),
+          width: decodeWidth,
+          policy: ResizeImagePolicy.fit,
+        ),
+        key: ValueKey('comic-image-$url'),
+        fit: _fit,
+        frameBuilder: _preview(_fit),
+        width: naturalSize ? width : (width ?? double.infinity),
+        height: naturalSize ? null : (height ?? double.infinity),
+        alignment: Alignment.center,
+        gaplessPlayback: true,
+        semanticLabel: excludeFromSemantics ? null : label,
+        excludeFromSemantics: excludeFromSemantics,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (context, error, stack) => _failure(),
+      );
+    }
+    return Image.memory(
+      bytes,
+      cacheWidth: decodeWidth,
+      key: ValueKey('comic-image-$url'),
+      fit: _fit,
+      frameBuilder: _preview(_fit),
+      width: naturalSize ? width : (width ?? double.infinity),
+      height: naturalSize ? null : (height ?? double.infinity),
+      alignment: Alignment.center,
+      gaplessPlayback: true,
+      semanticLabel: excludeFromSemantics ? null : label,
+      excludeFromSemantics: excludeFromSemantics,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (context, error, stack) => _failure(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3470,6 +3511,8 @@ class _ComicPageSurface extends StatelessWidget {
 
   Widget _pageContent(BuildContext context) {
     final imageSize = sizeHint;
+    final hasValidSize =
+        imageSize != null && imageSize.width > 0 && imageSize.height > 0;
     final cropRect = crop ?? const Rect.fromLTWH(0, 0, 1, 1);
     final cropApplies =
         cropRect.left > .0005 ||
@@ -3477,19 +3520,32 @@ class _ComicPageSurface extends StatelessWidget {
         cropRect.right < .9995 ||
         cropRect.bottom < .9995;
     final split = half != ComicSpreadHalf.full;
-    final decodeWidth = imageSize == null
-        ? null
-        : comicDecodeWidth(
-            imageSize,
-            MediaQuery.sizeOf(context).width *
-                MediaQuery.devicePixelRatioOf(context),
-            fraction: cropRect.width * (split ? .5 : 1),
+    final fraction = cropRect.width * (split ? .5 : 1);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    if (!hasValidSize) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final logicalWidth =
+              constraints.hasBoundedWidth && constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : (width != null && width! > 0 ? width! : screenWidth);
+          final decodeWidth = comicFallbackDecodeWidth(
+            logicalWidth * dpr,
+            fraction: fraction,
             detail: detail,
           );
-    if (imageSize == null ||
-        imageSize.width <= 0 ||
-        imageSize.height <= 0 ||
-        (!cropApplies && !split)) {
+          return _legacy(decodeWidth, preventUpscale: true);
+        },
+      );
+    }
+    final decodeWidth = comicDecodeWidth(
+      imageSize,
+      screenWidth * dpr,
+      fraction: fraction,
+      detail: detail,
+    );
+    if (!cropApplies && !split) {
       return _legacy(decodeWidth);
     }
     return LayoutBuilder(

@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'app_ui.dart';
 import 'reader_word_segments.dart';
@@ -421,7 +422,7 @@ class _ReaderTextRangePickerState extends State<ReaderTextRangePicker> {
               : CustomScrollView(
                   key: const ValueKey('reader-text-picker-scroll'),
                   center: _center,
-                  cacheExtent: 0,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(0),
                   slivers: [
                     if (pivot > 0)
                       SliverList(

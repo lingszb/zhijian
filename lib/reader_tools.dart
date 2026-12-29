@@ -1445,43 +1445,72 @@ class _ReaderToolsState extends State<ReaderTools>
         const ValueKey('reader-line-height-slider'),
       ),
     if (category == 'page')
-      _adjustment(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 6),
-            AppControls.segments<String>(
-              context,
-              groupValue: _marginEdge,
-              children: {
-                for (final edge in ['左右', '左', '右', '上', '下'])
-                  edge: AppText(
-                    edge,
-                    key: ValueKey('reader-margin-edge-$edge'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-              },
-              onValueChanged: (edge) {
-                if (edge != null) setState(() => _marginEdge = edge);
-              },
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _adjustment(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 6),
+                AppControls.segments<String>(
+                  context,
+                  groupValue: _marginEdge,
+                  children: {
+                    for (final edge in ['左右', '左', '右', '上', '下'])
+                      edge: AppText(
+                        edge,
+                        key: ValueKey('reader-margin-edge-$edge'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                  },
+                  onValueChanged: (edge) {
+                    if (edge != null) setState(() => _marginEdge = edge);
+                  },
+                ),
+                ReaderValueSlider(
+                  key: ValueKey('reader-margin-control-$_marginEdge'),
+                  sliderKey: const ValueKey('reader-margin-slider'),
+                  label: '页边距 · $_marginEdge',
+                  value: _marginValue(_readerPreferences),
+                  min: 0,
+                  max: 80,
+                  divisions: 40,
+                  format: (v) => '${v.round()} px',
+                  onPreview: (v) =>
+                      _preferences(_withMargin(v), persist: false),
+                  onInteractionChanged: (v) =>
+                      _preview(const ValueKey('reader-margin-slider'), v),
+                  onCommitted: (v) => _preferences(_withMargin(v)),
+                ),
+              ],
             ),
+            const ValueKey('reader-margin-slider'),
+          ),
+          _adjustment(
             ReaderValueSlider(
-              key: ValueKey('reader-margin-control-$_marginEdge'),
-              sliderKey: const ValueKey('reader-margin-slider'),
-              label: '页边距 · $_marginEdge',
-              value: _marginValue(_readerPreferences),
-              min: 0,
-              max: 80,
-              divisions: 40,
+              key: const ValueKey('reader-line-width-control'),
+              sliderKey: const ValueKey('reader-line-width-slider'),
+              label: '最大行宽',
+              value: _readerPreferences.maxContentWidth,
+              min: minimumReaderContentWidth,
+              max: maximumReaderContentWidth,
+              divisions:
+                  ((maximumReaderContentWidth - minimumReaderContentWidth) / 20)
+                      .round(),
               format: (v) => '${v.round()} px',
-              onPreview: (v) => _preferences(_withMargin(v), persist: false),
+              onPreview: (v) => _preferences(
+                _readerPreferences.copyWith(maxContentWidth: v),
+                persist: false,
+              ),
               onInteractionChanged: (v) =>
-                  _preview(const ValueKey('reader-margin-slider'), v),
-              onCommitted: (v) => _preferences(_withMargin(v)),
+                  _preview(const ValueKey('reader-line-width-slider'), v),
+              onCommitted: (v) =>
+                  _preferences(_readerPreferences.copyWith(maxContentWidth: v)),
             ),
-          ],
-        ),
-        const ValueKey('reader-margin-slider'),
+            const ValueKey('reader-line-width-slider'),
+          ),
+        ],
       ),
     if (category == 'paragraph')
       _adjustment(
